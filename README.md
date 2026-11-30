@@ -1,36 +1,72 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# IOU Tracker Web
 
-## Getting Started
+Web version ของ IOU Tracker สำหรับติดตามค่าใช้จ่ายและยอดค้าง
 
-First, run the development server:
+## Features
+
+- **Budget**: จัดงบรายเดือนคงที่ คำนวณยอดโอนหลังหักค่าใช้จ่าย พร้อม carryover
+- **IOU**: บันทึกค่าใช้จ่ายที่จ่ายแทน รองรับ settlement บางส่วน
+- Custom cycle dates (ไม่ต้องตรงปฏิทิน)
+- เก็บข้อมูลใน localStorage (ไม่มี backend)
+- UI ภาษาไทย, สกุลเงิน ฿
+
+## Tech Stack
+
+- Next.js 16 (App Router) + TypeScript
+- Tailwind CSS v4
+- localStorage (ไม่มี backend/database)
+
+## Development
 
 ```bash
+npm install
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+## Deploy to Cloudflare Pages
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+Build command ผลิต static files ใน `out/`:
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+```bash
+npm run build
+```
 
-## Learn More
+### Cloudflare Pages Settings
 
-To learn more about Next.js, take a look at the following resources:
+| Setting                | Value           |
+| ---------------------- | --------------- |
+| Build command          | `npm run build` |
+| Build output directory | `out`           |
+| Node.js version        | 20              |
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+### วิธี deploy
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+1. Push code ไปที่ GitHub repository
+2. ไปที่ [Cloudflare Pages](https://pages.cloudflare.com)
+3. Create a new project → Connect to Git
+4. เลือก repository แล้วตั้งค่าตามตารางด้านบน
+5. Deploy
 
-## Deploy on Vercel
+หรือใช้ Wrangler CLI:
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+```bash
+npm install -g wrangler
+wrangler pages deploy out --project-name iou-tracker-web
+```
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+## Data Models
+
+```
+Contact: id, name, emoji, type (budget|iou), monthlyBudget?
+Cycle:   id, contactId, name, startDate, endDate?, status, carryover
+Expense: id, cycleId, name, amount, date, note?
+Settlement: id, cycleId, amount, date, note?  (IOU เท่านั้น)
+```
+
+## Budget Logic
+
+```
+transferAmount = monthlyBudget + carryover - totalExpenses
+```
+
+ถ้า `transferAmount < 0` แสดงว่าใช้เกิน → ค่านี้กลายเป็น carryover (ติดลบ) ในรอบถัดไป
