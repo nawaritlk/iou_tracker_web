@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import "./globals.css";
+import { AuthProvider } from "@/context/AuthContext";
 
 export const metadata: Metadata = {
   title: "IOU Tracker",
@@ -14,7 +15,7 @@ export default function RootLayout({
   return (
     <html lang="th" className="h-full">
       <body className="min-h-full" style={{ backgroundColor: "#F1EFE8" }}>
-        {children}
+        <AuthProvider>{children}</AuthProvider>
       </body>
     </html>
   );

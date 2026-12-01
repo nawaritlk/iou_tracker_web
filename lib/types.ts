@@ -7,6 +7,7 @@ export interface Contact {
   emoji: string;
   type: ContactType;
   monthlyBudget?: number;
+  order?: number;
 }
 
 export interface Cycle {

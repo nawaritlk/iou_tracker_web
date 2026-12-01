@@ -1,0 +1,166 @@
+"use client";
+
+import {
+  collection,
+  doc,
+  setDoc,
+  deleteDoc,
+  onSnapshot,
+  query,
+  where,
+  getDocs,
+  getDoc,
+  writeBatch,
+} from "firebase/firestore";
+import { db } from "./firebase";
+import { Contact, Cycle, Expense, Settlement } from "./types";
+
+// ─── Path helpers ───────────────────────────────────────────────────────────
+
+const col = (uid: string, name: string) =>
+  collection(db, "users", uid, name);
+
+const ref = (uid: string, name: string, id: string) =>
+  doc(db, "users", uid, name, id);
+
+// ─── Real-time listeners ─────────────────────────────────────────────────────
+
+export function listenContacts(
+  uid: string,
+  cb: (contacts: Contact[]) => void
+): () => void {
+  return onSnapshot(col(uid, "contacts"), (snap) => {
+    cb(snap.docs.map((d) => ({ ...(d.data() as Contact), id: d.id })));
+  });
+}
+
+export function listenCyclesByContact(
+  uid: string,
+  contactId: string,
+  cb: (cycles: Cycle[]) => void
+): () => void {
+  const q = query(col(uid, "cycles"), where("contactId", "==", contactId));
+  return onSnapshot(q, (snap) => {
+    cb(snap.docs.map((d) => ({ ...(d.data() as Cycle), id: d.id })));
+  });
+}
+
+export function listenCycle(
+  uid: string,
+  cycleId: string,
+  cb: (cycle: Cycle | undefined) => void
+): () => void {
+  return onSnapshot(ref(uid, "cycles", cycleId), (snap) => {
+    cb(snap.exists() ? ({ ...(snap.data() as Cycle), id: snap.id }) : undefined);
+  });
+}
+
+export function listenExpensesByCycle(
+  uid: string,
+  cycleId: string,
+  cb: (expenses: Expense[]) => void
+): () => void {
+  const q = query(col(uid, "expenses"), where("cycleId", "==", cycleId));
+  return onSnapshot(q, (snap) => {
+    cb(snap.docs.map((d) => ({ ...(d.data() as Expense), id: d.id })));
+  });
+}
+
+export function listenSettlementsByCycle(
+  uid: string,
+  cycleId: string,
+  cb: (settlements: Settlement[]) => void
+): () => void {
+  const q = query(col(uid, "settlements"), where("cycleId", "==", cycleId));
+  return onSnapshot(q, (snap) => {
+    cb(snap.docs.map((d) => ({ ...(d.data() as Settlement), id: d.id })));
+  });
+}
+
+// ─── One-time reads (for cascade deletes) ───────────────────────────────────
+
+async function getCyclesByContact(uid: string, contactId: string): Promise<Cycle[]> {
+  const q = query(col(uid, "cycles"), where("contactId", "==", contactId));
+  const snap = await getDocs(q);
+  return snap.docs.map((d) => ({ ...(d.data() as Cycle), id: d.id }));
+}
+
+async function getExpensesByCycle(uid: string, cycleId: string): Promise<Expense[]> {
+  const q = query(col(uid, "expenses"), where("cycleId", "==", cycleId));
+  const snap = await getDocs(q);
+  return snap.docs.map((d) => ({ ...(d.data() as Expense), id: d.id }));
+}
+
+async function getSettlementsByCycle(uid: string, cycleId: string): Promise<Settlement[]> {
+  const q = query(col(uid, "settlements"), where("cycleId", "==", cycleId));
+  const snap = await getDocs(q);
+  return snap.docs.map((d) => ({ ...(d.data() as Settlement), id: d.id }));
+}
+
+export async function getContact(uid: string, contactId: string): Promise<Contact | undefined> {
+  const snap = await getDoc(ref(uid, "contacts", contactId));
+  return snap.exists() ? ({ ...(snap.data() as Contact), id: snap.id }) : undefined;
+}
+
+// ─── Writes ──────────────────────────────────────────────────────────────────
+
+function stripUndefined<T extends object>(obj: T): Partial<T> {
+  return Object.fromEntries(
+    Object.entries(obj).filter(([, v]) => v !== undefined)
+  ) as Partial<T>;
+}
+
+export async function saveContact(uid: string, contact: Contact): Promise<void> {
+  await setDoc(ref(uid, "contacts", contact.id), stripUndefined(contact));
+}
+
+export async function swapContactOrder(
+  uid: string,
+  a: Contact, aOrder: number,
+  b: Contact, bOrder: number,
+): Promise<void> {
+  const batch = writeBatch(db);
+  batch.update(ref(uid, "contacts", a.id), { order: bOrder });
+  batch.update(ref(uid, "contacts", b.id), { order: aOrder });
+  await batch.commit();
+}
+
+export async function deleteContact(uid: string, contactId: string): Promise<void> {
+  const cycles = await getCyclesByContact(uid, contactId);
+  for (const cycle of cycles) {
+    await deleteCycle(uid, cycle.id);
+  }
+  await deleteDoc(ref(uid, "contacts", contactId));
+}
+
+export async function saveCycle(uid: string, cycle: Cycle): Promise<void> {
+  await setDoc(ref(uid, "cycles", cycle.id), stripUndefined(cycle));
+}
+
+export async function deleteCycle(uid: string, cycleId: string): Promise<void> {
+  const expenses = await getExpensesByCycle(uid, cycleId);
+  for (const e of expenses) {
+    await deleteDoc(ref(uid, "expenses", e.id));
+  }
+  const settlements = await getSettlementsByCycle(uid, cycleId);
+  for (const s of settlements) {
+    await deleteDoc(ref(uid, "settlements", s.id));
+  }
+  await deleteDoc(ref(uid, "cycles", cycleId));
+}
+
+export async function saveExpense(uid: string, expense: Expense): Promise<void> {
+  await setDoc(ref(uid, "expenses", expense.id), stripUndefined(expense));
+}
+
+export async function deleteExpense(uid: string, expenseId: string): Promise<void> {
+  await deleteDoc(ref(uid, "expenses", expenseId));
+}
+
+export async function saveSettlement(uid: string, settlement: Settlement): Promise<void> {
+  await setDoc(ref(uid, "settlements", settlement.id), stripUndefined(settlement));
+}
+
+export async function deleteSettlement(uid: string, settlementId: string): Promise<void> {
+  await deleteDoc(ref(uid, "settlements", settlementId));
+}
