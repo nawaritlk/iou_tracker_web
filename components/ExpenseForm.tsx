@@ -44,6 +44,8 @@ export default function ExpenseForm({ cycleId, expense, onClose, onSaved }: Prop
       amount: parseFloat(amount),
       date,
       note: note.trim() || undefined,
+      // keep the original value on edit so the item does not move; older items have none
+      createdAt: expense ? expense.createdAt : Date.now(),
     };
     await saveExpense(uid, exp);
     onSaved();

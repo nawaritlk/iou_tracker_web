@@ -18,6 +18,9 @@ export interface Cycle {
   endDate?: string;
   status: CycleStatus;
   carryover: number;
+  periodEnd?: string; // budget: planned last day (inclusive); endDate is the day it was closed
+  transferPending?: boolean; // budget: closed, leftover not yet transferred
+  rolledOver?: boolean; // set by auto close so a reopened cycle is not closed again
 }
 
 export interface Expense {
@@ -27,6 +30,7 @@ export interface Expense {
   amount: number;
   date: string;
   note?: string;
+  createdAt?: number;
 }
 
 export interface Settlement {

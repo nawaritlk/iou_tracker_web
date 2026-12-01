@@ -10,10 +10,13 @@ import {
   where,
   getDocs,
   getDoc,
+  getDocsFromServer,
+  runTransaction,
   writeBatch,
 } from "firebase/firestore";
 import { db } from "./firebase";
 import { Contact, Cycle, Expense, Settlement } from "./types";
+import { isDueForRollover, planNextCycle, todayISO } from "./utils";
 
 // ─── Path helpers ───────────────────────────────────────────────────────────
 
@@ -163,4 +166,75 @@ export async function saveSettlement(uid: string, settlement: Settlement): Promi
 
 export async function deleteSettlement(uid: string, settlementId: string): Promise<void> {
   await deleteDoc(ref(uid, "settlements", settlementId));
+}
+
+// Records the final payment and closes the cycle together
+export async function settleAndCloseCycle(
+  uid: string,
+  cycle: Cycle,
+  settlement: Settlement
+): Promise<void> {
+  const batch = writeBatch(db);
+  batch.set(ref(uid, "settlements", settlement.id), stripUndefined(settlement));
+  batch.update(ref(uid, "cycles", cycle.id), { status: "closed", endDate: settlement.date });
+  await batch.commit();
+}
+
+// ─── Budget auto close ───────────────────────────────────────────────────────
+
+// Reads come from the server so the carryover is never computed from a partial cache
+async function rolloverContact(uid: string, contact: Contact, today: string): Promise<void> {
+  const snap = await getDocsFromServer(
+    query(col(uid, "cycles"), where("contactId", "==", contact.id))
+  );
+  const cycles = snap.docs.map((d) => ({ ...(d.data() as Cycle), id: d.id }));
+  const queue = cycles.filter((c) => isDueForRollover(c, today));
+
+  // the queue grows while catching up on several missed periods
+  for (let i = 0; i < queue.length; i++) {
+    const due = queue[i] as Cycle & { periodEnd: string };
+    const expenseSnap = await getDocsFromServer(
+      query(col(uid, "expenses"), where("cycleId", "==", due.id))
+    );
+    const spent = expenseSnap.docs.reduce((s, d) => s + (d.data() as Expense).amount, 0);
+    const next = planNextCycle(due, contact.monthlyBudget ?? 0, spent);
+    // the user may already have added the following cycle by hand
+    const hasLaterCycle = cycles.some((c) => c.startDate > due.periodEnd);
+
+    const created = await runTransaction(db, async (tx) => {
+      const current = await tx.get(ref(uid, "cycles", due.id));
+      if (!current.exists() || !isDueForRollover(current.data() as Cycle, today)) return false;
+      const existingNext = await tx.get(ref(uid, "cycles", next.id));
+      tx.update(ref(uid, "cycles", due.id), {
+        status: "closed",
+        endDate: due.periodEnd,
+        rolledOver: true,
+        transferPending: true,
+      });
+      if (hasLaterCycle || existingNext.exists()) return false;
+      tx.set(ref(uid, "cycles", next.id), stripUndefined(next));
+      return true;
+    });
+
+    if (created) {
+      cycles.push(next);
+      if (isDueForRollover(next, today)) queue.push(next);
+    }
+  }
+}
+
+let rolloverRunning: Promise<void> | null = null;
+
+export function rolloverBudgetCycles(uid: string): Promise<void> {
+  rolloverRunning ??= (async () => {
+    const today = todayISO();
+    const snap = await getDocsFromServer(col(uid, "contacts"));
+    for (const d of snap.docs) {
+      const contact = { ...(d.data() as Contact), id: d.id };
+      if (contact.type === "budget") await rolloverContact(uid, contact, today);
+    }
+  })().finally(() => {
+    rolloverRunning = null;
+  });
+  return rolloverRunning;
 }

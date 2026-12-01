@@ -11,7 +11,7 @@ import {
   listenSettlementsByCycle,
   saveCycle,
 } from "@/lib/firestore";
-import { formatBaht, formatDate } from "@/lib/utils";
+import { formatBaht, formatDate, todayISO, carryoverFrom, pendingTransfer } from "@/lib/utils";
 import CycleForm from "@/components/CycleForm";
 import Button from "@/components/ui/Button";
 import { useAuth } from "@/context/AuthContext";
@@ -79,7 +79,7 @@ function ContactDetailContent() {
     )[0];
     const exps = expenses.get(last.id) ?? [];
     const total = exps.reduce((s, e) => s + e.amount, 0);
-    return (contact.monthlyBudget ?? 0) + last.carryover - total;
+    return carryoverFrom(last, contact.monthlyBudget ?? 0, total);
   }
 
   function openNewCycle() {
@@ -93,7 +93,8 @@ function ContactDetailContent() {
     await saveCycle(uid, {
       ...cycle,
       status: cycle.status === "open" ? "closed" : "open",
-      endDate: cycle.status === "open" ? new Date().toISOString().split("T")[0] : undefined,
+      endDate: cycle.status === "open" ? todayISO() : undefined,
+      transferPending: cycle.status === "open" && contact?.type === "budget" ? true : undefined,
     });
   }
 
@@ -137,7 +138,7 @@ function ContactDetailContent() {
       </div>
 
       {showForm && (
-        <CycleForm contactId={contactId} cycle={editCycle}
+        <CycleForm contactId={contactId} isBudget={contact.type === "budget"} cycle={editCycle}
           defaultCarryover={editCycle ? undefined : autoCarryover}
           onClose={() => setShowForm(false)}
           onSaved={() => setShowForm(false)} />
@@ -152,12 +153,13 @@ function CycleCard({ cycle, contact, cycleExpenses, cycleSettlements, onClick, o
   onClick: () => void; onEdit: () => void; onToggle: () => void;
 }) {
   const totalExpenses = cycleExpenses.reduce((s, e) => s + e.amount, 0);
+  const pending = pendingTransfer(cycle, contact.monthlyBudget ?? 0, cycleExpenses);
   let summaryLine = "";
   let summaryColor = "#888780";
 
   if (contact.type === "budget") {
     const transfer = (contact.monthlyBudget ?? 0) + cycle.carryover - totalExpenses;
-    summaryLine = `โอน ${formatBaht(transfer)}`;
+    summaryLine = transfer >= 0 ? `โอน ${formatBaht(transfer)}` : `ใช้เกิน ${formatBaht(-transfer)}`;
     summaryColor = transfer >= 0 ? "#3B6D11" : "#A32D2D";
   } else {
     const totalSettled = cycleSettlements.reduce((s, s2) => s + s2.amount, 0);
@@ -181,9 +183,15 @@ function CycleCard({ cycle, contact, cycleExpenses, cycleSettlements, onClick, o
             }}>{cycle.status === "open" ? "เปิด" : "ปิด"}</span>
           </div>
           <div className="text-xs mt-1" style={{ color: "#888780" }}>
-            {formatDate(cycle.startDate)}{cycle.endDate ? ` – ${formatDate(cycle.endDate)}` : ""}
+            {formatDate(cycle.startDate)}
+            {(cycle.endDate ?? cycle.periodEnd) ? ` – ${formatDate(cycle.endDate ?? cycle.periodEnd!)}` : ""}
           </div>
           <div className="text-sm font-medium mt-2" style={{ color: summaryColor }}>{summaryLine}</div>
+          {pending > 0 && (
+            <div className="text-xs mt-0.5 font-medium" style={{ color: "#A32D2D" }}>
+              รอโอน {formatBaht(pending)}
+            </div>
+          )}
           <div className="text-xs mt-0.5" style={{ color: "#888780" }}>
             {cycleExpenses.length} รายการ · {formatBaht(totalExpenses)}
           </div>

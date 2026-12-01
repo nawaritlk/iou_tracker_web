@@ -5,28 +5,33 @@ import Modal from "./ui/Modal";
 import Input, { TextArea } from "./ui/Input";
 import Button from "./ui/Button";
 import { Settlement } from "@/lib/types";
-import { generateId, todayISO } from "@/lib/utils";
+import { generateId, todayISO, formatBaht } from "@/lib/utils";
 import { saveSettlement, deleteSettlement } from "@/lib/firestore";
 import { useAuth } from "@/context/AuthContext";
 
 interface Props {
   cycleId: string;
+  maxAmount: number; // outstanding balance, excluding the settlement being edited
   settlement?: Settlement;
   onClose: () => void;
   onSaved: () => void;
 }
 
-export default function SettlementForm({ cycleId, settlement, onClose, onSaved }: Props) {
+export default function SettlementForm({ cycleId, maxAmount, settlement, onClose, onSaved }: Props) {
   const { uid } = useAuth();
   const [amount, setAmount] = useState(settlement?.amount?.toString() ?? "");
   const [date, setDate] = useState(settlement?.date ?? todayISO());
   const [note, setNote] = useState(settlement?.note ?? "");
   const [errors, setErrors] = useState<Record<string, string>>({});
 
+  // an older over-payment can still be saved unchanged, e.g. to edit its note
+  const limit = Math.max(maxAmount, settlement?.amount ?? 0);
+
   function validate() {
     const e: Record<string, string> = {};
     const val = parseFloat(amount);
     if (isNaN(val) || val <= 0) e.amount = "กรุณาใส่จำนวนเงิน";
+    else if (val > limit) e.amount = `เกินยอดค้าง ${formatBaht(maxAmount)}`;
     if (!date) e.date = "กรุณาเลือกวันที่";
     return e;
   }
@@ -57,9 +62,9 @@ export default function SettlementForm({ cycleId, settlement, onClose, onSaved }
   return (
     <Modal title={settlement ? "แก้ไขการชำระ" : "บันทึกการชำระ"} onClose={onClose}>
       <div className="flex flex-col gap-4">
-        <Input label="จำนวนเงินที่ชำระ (฿)" type="number" value={amount}
+        <Input label={`จำนวนเงินที่ชำระ (สูงสุด ${formatBaht(maxAmount)})`} type="number" value={amount}
           onChange={(e) => setAmount(e.target.value)}
-          placeholder="0" min="0" step="10" error={errors.amount} />
+          placeholder="0" min="0" max={limit} step="10" error={errors.amount} />
 
         <Input label="วันที่" type="date" value={date}
           onChange={(e) => setDate(e.target.value)} error={errors.date} />

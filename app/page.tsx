@@ -10,7 +10,7 @@ import {
   listenSettlementsByCycle,
   swapContactOrder,
 } from "@/lib/firestore";
-import { formatBaht } from "@/lib/utils";
+import { formatBaht, pendingTransfer } from "@/lib/utils";
 import ContactForm from "@/components/ContactForm";
 import ExpenseForm from "@/components/ExpenseForm";
 import LoginScreen from "@/components/LoginScreen";
@@ -40,6 +40,15 @@ function calcIOUSummary(cycles: Cycle[], expenses: Map<string, Expense[]>, settl
     return sum + (spent - paid);
   }, 0);
   return { text: `ค้าง ${formatBaht(remaining)}`, color: remaining > 0 ? "#A32D2D" : "#3B6D11" };
+}
+
+function calcPendingTransfer(contact: Contact, cycles: Cycle[], expenses: Map<string, Expense[]>) {
+  if (contact.type !== "budget") return 0;
+  return cycles.reduce((sum, cy) => {
+    // wait for the expenses to load, otherwise the full budget would flash as pending
+    const exps = expenses.get(cy.id);
+    return exps ? sum + pendingTransfer(cy, contact.monthlyBudget ?? 0, exps) : sum;
+  }, 0);
 }
 
 // ─── Main page ───────────────────────────────────────────────────────────────
@@ -141,6 +150,10 @@ export default function HomePage() {
     setQuickAddCycleId(openCycle.id);
   }
 
+  const totalPending = contacts.reduce(
+    (sum, c) => sum + calcPendingTransfer(c, cycles.get(c.id) ?? [], expenses), 0
+  );
+
   const hasDashboard = contacts.some((c) => {
     const cys = cycles.get(c.id) ?? [];
     return cys.some((cy) => cy.status === "open");
@@ -177,6 +190,14 @@ export default function HomePage() {
       </div>
 
       <div className="px-4 py-4">
+        {totalPending > 0 && (
+          <div className="rounded-2xl p-4 mb-4 flex items-center justify-between"
+            style={{ backgroundColor: "#A32D2D" }}>
+            <span className="text-sm text-white">รอโอน (จบรอบแล้ว)</span>
+            <span className="text-base font-bold text-white">{formatBaht(totalPending)}</span>
+          </div>
+        )}
+
         {/* Dashboard */}
         {hasDashboard && (
           <div className="rounded-2xl p-4 mb-4 flex gap-3"
@@ -211,6 +232,7 @@ export default function HomePage() {
               return (
                 <ContactCard key={contact.id}
                   contact={contact} summary={text} summaryColor={color}
+                  pending={calcPendingTransfer(contact, cys, expenses)}
                   reorderMode={reorderMode}
                   canMoveUp={idx > 0}
                   canMoveDown={idx < sortedContacts.length - 1}
@@ -248,11 +270,11 @@ function LoadingScreen() {
 }
 
 function ContactCard({
-  contact, summary, summaryColor,
+  contact, summary, summaryColor, pending,
   reorderMode, canMoveUp, canMoveDown,
   onClick, onEdit, onQuickAdd, onMoveUp, onMoveDown,
 }: {
-  contact: Contact; summary: string; summaryColor: string;
+  contact: Contact; summary: string; summaryColor: string; pending: number;
   reorderMode: boolean; canMoveUp: boolean; canMoveDown: boolean;
   onClick: () => void; onEdit: () => void; onQuickAdd: () => void;
   onMoveUp: () => void; onMoveDown: () => void;
@@ -268,6 +290,11 @@ function ContactCard({
           {contact.type === "budget" ? `Budget · ${formatBaht(contact.monthlyBudget ?? 0)}/เดือน` : "IOU"}
         </div>
         <div className="text-xs mt-1 font-medium" style={{ color: summaryColor }}>{summary}</div>
+        {pending > 0 && (
+          <div className="text-xs mt-0.5 font-medium" style={{ color: "#A32D2D" }}>
+            รอโอน {formatBaht(pending)}
+          </div>
+        )}
       </div>
 
       {reorderMode ? (

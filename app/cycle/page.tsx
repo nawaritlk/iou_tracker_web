@@ -10,8 +10,9 @@ import {
   listenExpensesByCycle,
   listenSettlementsByCycle,
   saveCycle,
+  settleAndCloseCycle,
 } from "@/lib/firestore";
-import { formatBaht, formatDate } from "@/lib/utils";
+import { formatBaht, formatDate, sortByEntryOrder, buildIOUMessage, roundMoney, todayISO, generateId, pendingTransfer } from "@/lib/utils";
 import ExpenseForm from "@/components/ExpenseForm";
 import SettlementForm from "@/components/SettlementForm";
 import CycleForm from "@/components/CycleForm";
@@ -51,7 +52,7 @@ function CycleDetailContent() {
   useEffect(() => {
     if (!uid) return;
     return listenExpensesByCycle(uid, cycleId, (exps) => {
-      setExpenses([...exps].sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()));
+      setExpenses(sortByEntryOrder(exps));
     });
   }, [uid, cycleId]);
 
@@ -75,15 +76,43 @@ function CycleDetailContent() {
   const isBudget = contact.type === "budget";
   const budget = contact.monthlyBudget ?? 0;
   const transfer = budget + cycle.carryover - totalExpenses;
-  const remaining = totalExpenses - totalSettled;
+  const remaining = roundMoney(totalExpenses - totalSettled);
+  const editingSettlement = modal?.type === "settlement" ? modal.item : undefined;
+  const maxSettlement = Math.max(0, roundMoney(remaining + (editingSettlement?.amount ?? 0)));
 
   async function toggleStatus() {
     if (!cycle || !uid) return;
     await saveCycle(uid, {
       ...cycle,
       status: cycle.status === "open" ? "closed" : "open",
-      endDate: cycle.status === "open" ? new Date().toISOString().split("T")[0] : undefined,
+      endDate: cycle.status === "open" ? todayISO() : undefined,
+      transferPending: cycle.status === "open" && contact?.type === "budget" ? true : undefined,
     });
+  }
+
+  const pending = isBudget ? pendingTransfer(cycle, budget, expenses) : 0;
+
+  async function markTransferred() {
+    if (!cycle || !uid) return;
+    if (!confirm(`ยืนยันว่าโอน ${formatBaht(pending)} แล้ว?`)) return;
+    await saveCycle(uid, { ...cycle, transferPending: undefined });
+  }
+
+  async function payInFull() {
+    if (!cycle || !uid || remaining <= 0) return;
+    if (!confirm(`บันทึกการชำระ ${formatBaht(remaining)} และปิดรอบนี้?`)) return;
+    try {
+      await settleAndCloseCycle(uid, cycle, {
+        id: generateId(),
+        cycleId: cycle.id,
+        amount: remaining,
+        date: todayISO(),
+        note: "จ่ายเต็มจำนวน",
+      });
+    } catch (err) {
+      console.error("settleAndCloseCycle failed:", err);
+      alert("บันทึกไม่สำเร็จ กรุณาลองอีกครั้ง");
+    }
   }
 
   return (
@@ -110,10 +139,29 @@ function CycleDetailContent() {
 
       <div className="px-4 pt-4">
         {isBudget ? (
-          <BudgetSummaryCard budget={budget} carryover={cycle.carryover}
-            totalExpenses={totalExpenses} transfer={transfer} />
+          <>
+            <BudgetSummaryCard budget={budget} carryover={cycle.carryover}
+              totalExpenses={totalExpenses} transfer={transfer} />
+            {pending > 0 && (
+              <div className="mt-3">
+                <Button variant="primary" fullWidth onClick={markTransferred}>
+                  โอน {formatBaht(pending)} แล้ว
+                </Button>
+              </div>
+            )}
+          </>
         ) : (
-          <IOUSummaryCard totalExpenses={totalExpenses} totalSettled={totalSettled} remaining={remaining} />
+          <>
+            <IOUSummaryCard totalExpenses={totalExpenses} totalSettled={totalSettled} remaining={remaining} />
+            <div className="mt-3 flex flex-col gap-2">
+              {cycle.status === "open" && remaining > 0 && (
+                <Button variant="primary" fullWidth onClick={payInFull}>
+                  จ่ายเต็มจำนวน {formatBaht(remaining)} และปิดรอบ
+                </Button>
+              )}
+              <CopyToLineButton text={buildIOUMessage(contact, cycle, expenses, totalSettled)} />
+            </div>
+          </>
         )}
       </div>
 
@@ -147,7 +195,9 @@ function CycleDetailContent() {
             <h2 className="font-semibold text-sm" style={{ color: "#2C2C2A" }}>
               การชำระ ({settlements.length})
             </h2>
-            <Button variant="secondary" size="sm" onClick={() => setModal({ type: "settlement" })}>
+            <Button variant="secondary" size="sm" disabled={remaining <= 0}
+              className="disabled:opacity-40"
+              onClick={() => setModal({ type: "settlement" })}>
               + ชำระ
             </Button>
           </div>
@@ -166,7 +216,7 @@ function CycleDetailContent() {
         </div>
       )}
 
-      {isBudget && (
+      {(isBudget || cycle.status === "closed" || (remaining <= 0 && expenses.length > 0)) && (
         <div className="px-4 pb-8 mt-4">
           <Button variant={cycle.status === "open" ? "secondary" : "ghost"}
             fullWidth onClick={toggleStatus}>
@@ -180,11 +230,11 @@ function CycleDetailContent() {
           onClose={() => setModal(null)} onSaved={() => setModal(null)} />
       )}
       {modal?.type === "settlement" && (
-        <SettlementForm cycleId={cycleId} settlement={modal.item}
+        <SettlementForm cycleId={cycleId} settlement={modal.item} maxAmount={maxSettlement}
           onClose={() => setModal(null)} onSaved={() => setModal(null)} />
       )}
       {modal?.type === "cycle" && cycle && (
-        <CycleForm contactId={contact.id} cycle={cycle}
+        <CycleForm contactId={contact.id} isBudget={isBudget} cycle={cycle}
           onClose={() => setModal(null)}
           onSaved={() => {
             setModal(null);
@@ -240,6 +290,42 @@ function IOUSummaryCard({ totalExpenses, totalSettled, remaining }: {
         </div>
       </div>
     </div>
+  );
+}
+
+function CopyToLineButton({ text }: { text: string }) {
+  const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    if (!copied) return;
+    const timer = setTimeout(() => setCopied(false), 2000);
+    return () => clearTimeout(timer);
+  }, [copied]);
+
+  async function handleCopy() {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+    } catch {
+      // some in-app browsers block the Clipboard API
+      const area = document.createElement("textarea");
+      area.value = text;
+      area.setAttribute("readonly", "");
+      area.style.position = "fixed";
+      area.style.opacity = "0";
+      document.body.appendChild(area);
+      area.select();
+      const ok = document.execCommand("copy");
+      area.remove();
+      if (ok) setCopied(true);
+      else alert("คัดลอกไม่สำเร็จ กรุณาลองอีกครั้ง");
+    }
+  }
+
+  return (
+    <Button variant="secondary" fullWidth onClick={handleCopy}>
+      {copied ? "คัดลอกแล้ว ✓" : "📋 Copy to LINE"}
+    </Button>
   );
 }
 
