@@ -151,7 +151,12 @@ export default function HomePage() {
       {/* Header */}
       <div className="sticky top-0 z-10 px-4 py-4 flex items-center justify-between"
         style={{ backgroundColor: "#2C2C2A" }}>
-        <h1 className="text-lg font-semibold text-white">IOU Tracker</h1>
+        <h1 className="text-lg font-semibold text-white">
+          IOU Tracker
+          <span className="ml-2 text-xs font-normal" style={{ color: "#888780" }}>
+            v{process.env.NEXT_PUBLIC_APP_VERSION}
+          </span>
+        </h1>
         <div className="flex items-center gap-1">
           {contacts.length > 1 && (
             <button

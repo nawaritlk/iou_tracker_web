@@ -39,6 +39,9 @@ export default function LoginScreen() {
           <GoogleIcon />
           <span className="ml-2">เข้าสู่ระบบด้วย Google</span>
         </Button>
+        <p className="text-xs text-gray-500">
+          version {process.env.NEXT_PUBLIC_APP_VERSION}
+        </p>
       </div>
     </div>
   );
