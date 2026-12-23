@@ -12,7 +12,7 @@ export default function Input({ label, error, ...props }: InputProps) {
         {label}
       </label>
       <input
-        className="w-full px-3 py-2.5 rounded-xl text-sm outline-none focus:ring-2"
+        className="w-full px-3 py-2.5 rounded-xl text-base outline-none focus:ring-2"
         style={{
           backgroundColor: "#E8E6DF",
           color: "#2C2C2A",
@@ -41,7 +41,7 @@ export function TextArea({ label, error, ...props }: TextAreaProps) {
         {label}
       </label>
       <textarea
-        className="w-full px-3 py-2.5 rounded-xl text-sm outline-none focus:ring-2 resize-none"
+        className="w-full px-3 py-2.5 rounded-xl text-base outline-none focus:ring-2 resize-none"
         style={{
           backgroundColor: "#E8E6DF",
           color: "#2C2C2A",
@@ -71,7 +71,7 @@ export function Select({ label, options, ...props }: SelectProps) {
         {label}
       </label>
       <select
-        className="w-full px-3 py-2.5 rounded-xl text-sm outline-none"
+        className="w-full px-3 py-2.5 rounded-xl text-base outline-none"
         style={{
           backgroundColor: "#E8E6DF",
           color: "#2C2C2A",

@@ -238,3 +238,22 @@ export function rolloverBudgetCycles(uid: string): Promise<void> {
   });
   return rolloverRunning;
 }
+
+// ─── Settings ────────────────────────────────────────────────────────────────
+
+export function listenPromptPay(uid: string, cb: (promptPay: string) => void): () => void {
+  return onSnapshot(
+    ref(uid, "settings", "profile"),
+    (snap) => cb((snap.data()?.promptPay as string | undefined) ?? ""),
+    (err) => console.error("listenPromptPay failed:", err)
+  );
+}
+
+export async function savePromptPay(uid: string, promptPay: string): Promise<void> {
+  await setDoc(ref(uid, "settings", "profile"), { promptPay }, { merge: true });
+}
+
+export async function getAllExpenses(uid: string): Promise<Expense[]> {
+  const snap = await getDocs(col(uid, "expenses"));
+  return snap.docs.map((d) => ({ ...(d.data() as Expense), id: d.id }));
+}

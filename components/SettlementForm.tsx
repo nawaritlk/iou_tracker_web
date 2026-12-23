@@ -62,7 +62,7 @@ export default function SettlementForm({ cycleId, maxAmount, settlement, onClose
   return (
     <Modal title={settlement ? "แก้ไขการชำระ" : "บันทึกการชำระ"} onClose={onClose}>
       <div className="flex flex-col gap-4">
-        <Input label={`จำนวนเงินที่ชำระ (สูงสุด ${formatBaht(maxAmount)})`} type="number" value={amount}
+        <Input label={`จำนวนเงินที่ชำระ (สูงสุด ${formatBaht(maxAmount)})`} type="number" inputMode="numeric" value={amount}
           onChange={(e) => setAmount(e.target.value)}
           placeholder="0" min="0" max={limit} step="10" error={errors.amount} />
 

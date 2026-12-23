@@ -114,17 +114,47 @@ export function sortByEntryOrder(expenses: Expense[]): Expense[] {
   );
 }
 
+function itemLines(expenses: Expense[]): string[] {
+  if (expenses.length === 0) return ["ยังไม่มีรายการ"];
+  return expenses.map(
+    (e, i) => `${i + 1}. ${e.name} ${formatBaht(e.amount)}${e.note ? ` (${e.note})` : ""}`
+  );
+}
+
+export function buildBudgetMessage(
+  contact: Contact,
+  cycle: Cycle,
+  expenses: Expense[]
+): string {
+  const budget = contact.monthlyBudget ?? 0;
+  const spent = expenses.reduce((s, e) => s + e.amount, 0);
+  const balance = budgetBalance(cycle, budget, spent);
+  return [
+    `${contact.emoji} ${contact.name} · ${cycle.name}`,
+    "",
+    ...itemLines(expenses),
+    "",
+    `งบ ${formatBaht(budget)}`,
+    ...(cycle.carryover !== 0 ? [`ยอดยกมา ${formatBaht(cycle.carryover)}`] : []),
+    `ใช้ไป ${formatBaht(roundMoney(spent))}`,
+    balance >= 0 ? `ยอดโอน ${formatBaht(balance)}` : `ใช้เกินงบ ${formatBaht(-balance)}`,
+  ].join("\n");
+}
+
+// Opens the LINE app with the text ready to send to a chosen chat
+export function lineShareUrl(text: string): string {
+  return `https://line.me/R/share?text=${encodeURIComponent(text)}`;
+}
+
 export function buildIOUMessage(
   contact: Contact,
   cycle: Cycle,
   expenses: Expense[],
-  totalSettled: number
+  totalSettled: number,
+  promptPay?: string
 ): string {
   const total = expenses.reduce((s, e) => s + e.amount, 0);
-  const remaining = total - totalSettled;
-  const items = expenses.map(
-    (e, i) => `${i + 1}. ${e.name} ${formatBaht(e.amount)}${e.note ? ` (${e.note})` : ""}`
-  );
+  const remaining = roundMoney(total - totalSettled);
   const status =
     remaining > 0 ? `ยังค้างอยู่ ${formatBaht(remaining)}`
     : remaining < 0 ? `ชำระเกิน ${formatBaht(-remaining)}`
@@ -132,10 +162,30 @@ export function buildIOUMessage(
   return [
     `${contact.emoji} ${contact.name} · ${cycle.name}`,
     "",
-    ...(items.length > 0 ? items : ["ยังไม่มีรายการ"]),
+    ...itemLines(expenses),
     "",
     `รวม ${formatBaht(total)}`,
     ...(totalSettled > 0 ? [`ชำระแล้ว ${formatBaht(totalSettled)}`] : []),
     status,
+    ...(remaining > 0 && promptPay ? ["", `โอนผ่านพร้อมเพย์: ${promptPay}`] : []),
   ].join("\n");
+}
+
+// Accepts a phone number (10), national ID (13) or e-Wallet ID (15); null if not one of these
+export function normalizePromptPay(input: string): string | null {
+  const digits = input.replace(/[\s-]/g, "");
+  return /^(0\d{9}|\d{13}|\d{15})$/.test(digits) ? digits : null;
+}
+
+// Most used names first; ties go to the most recently added
+export function frequentExpenseNames(expenses: Expense[], limit = 6): string[] {
+  const stats = new Map<string, { count: number; last: number }>();
+  for (const e of expenses) {
+    const prev = stats.get(e.name) ?? { count: 0, last: 0 };
+    stats.set(e.name, { count: prev.count + 1, last: Math.max(prev.last, e.createdAt ?? 0) });
+  }
+  return [...stats]
+    .sort(([, a], [, b]) => b.count - a.count || b.last - a.last)
+    .slice(0, limit)
+    .map(([name]) => name);
 }

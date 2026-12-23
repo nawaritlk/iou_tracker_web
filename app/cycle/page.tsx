@@ -11,11 +11,13 @@ import {
   listenSettlementsByCycle,
   saveCycle,
   settleAndCloseCycle,
+  listenPromptPay,
 } from "@/lib/firestore";
-import { formatBaht, formatDate, sortByEntryOrder, buildIOUMessage, roundMoney, todayISO, generateId, pendingTransfer } from "@/lib/utils";
+import { formatBaht, formatDate, sortByEntryOrder, buildIOUMessage, buildBudgetMessage, lineShareUrl, roundMoney, todayISO, generateId, pendingTransfer } from "@/lib/utils";
 import ExpenseForm from "@/components/ExpenseForm";
 import SettlementForm from "@/components/SettlementForm";
 import CycleForm from "@/components/CycleForm";
+import PromptPayForm from "@/components/PromptPayForm";
 import Button from "@/components/ui/Button";
 import { useAuth } from "@/context/AuthContext";
 
@@ -35,7 +37,14 @@ function CycleDetailContent() {
     | { type: "expense"; item?: Expense }
     | { type: "settlement"; item?: Settlement }
     | { type: "cycle" }
+    | { type: "promptpay" }
   >(null);
+  const [promptPay, setPromptPay] = useState("");
+
+  useEffect(() => {
+    if (!uid) return;
+    return listenPromptPay(uid, setPromptPay);
+  }, [uid]);
 
   useEffect(() => {
     if (!uid) return;
@@ -98,6 +107,10 @@ function CycleDetailContent() {
     await saveCycle(uid, { ...cycle, transferPending: undefined });
   }
 
+  const shareText = isBudget
+    ? buildBudgetMessage(contact, cycle, expenses)
+    : buildIOUMessage(contact, cycle, expenses, totalSettled, promptPay);
+
   async function payInFull() {
     if (!cycle || !uid || remaining <= 0) return;
     if (!confirm(`บันทึกการชำระ ${formatBaht(remaining)} และปิดรอบนี้?`)) return;
@@ -142,11 +155,15 @@ function CycleDetailContent() {
           <>
             <BudgetSummaryCard budget={budget} carryover={cycle.carryover}
               totalExpenses={totalExpenses} transfer={transfer} />
-            {pending > 0 && (
-              <div className="mt-3">
-                <Button variant="primary" fullWidth onClick={markTransferred}>
-                  โอน {formatBaht(pending)} แล้ว
-                </Button>
+            {cycle.status === "closed" && (
+              <div className="mt-3 flex flex-col gap-2">
+                {pending > 0 && (
+                  <Button variant="primary" fullWidth onClick={markTransferred}>
+                    โอน {formatBaht(pending)} แล้ว
+                  </Button>
+                )}
+                <ShareToLineButton text={shareText} />
+                <CopyToLineButton text={shareText} />
               </div>
             )}
           </>
@@ -159,7 +176,14 @@ function CycleDetailContent() {
                   จ่ายเต็มจำนวน {formatBaht(remaining)} และปิดรอบ
                 </Button>
               )}
-              <CopyToLineButton text={buildIOUMessage(contact, cycle, expenses, totalSettled)} />
+              {(cycle.status === "closed" || (remaining > 0 && promptPay)) && (
+                <ShareToLineButton text={shareText} />
+              )}
+              <CopyToLineButton text={shareText} />
+              <button className="text-xs py-1" style={{ color: "#888780" }}
+                onClick={() => setModal({ type: "promptpay" })}>
+                {promptPay ? `พร้อมเพย์ ${promptPay} · แก้ไข` : "+ ใส่เลขพร้อมเพย์ในข้อความ"}
+              </button>
             </div>
           </>
         )}
@@ -225,6 +249,9 @@ function CycleDetailContent() {
         </div>
       )}
 
+      {modal?.type === "promptpay" && (
+        <PromptPayForm promptPay={promptPay} onClose={() => setModal(null)} />
+      )}
       {modal?.type === "expense" && (
         <ExpenseForm cycleId={cycleId} expense={modal.item}
           onClose={() => setModal(null)} onSaved={() => setModal(null)} />
@@ -293,6 +320,16 @@ function IOUSummaryCard({ totalExpenses, totalSettled, remaining }: {
   );
 }
 
+function ShareToLineButton({ text }: { text: string }) {
+  return (
+    <a href={lineShareUrl(text)} target="_blank" rel="noopener noreferrer"
+      className="w-full inline-flex items-center justify-center px-4 py-2.5 rounded-xl text-sm font-medium active:opacity-70"
+      style={{ backgroundColor: "#06C755", color: "#fff" }}>
+      แชร์ไป LINE
+    </a>
+  );
+}
+
 function CopyToLineButton({ text }: { text: string }) {
   const [copied, setCopied] = useState(false);
 
@@ -324,7 +361,7 @@ function CopyToLineButton({ text }: { text: string }) {
 
   return (
     <Button variant="secondary" fullWidth onClick={handleCopy}>
-      {copied ? "คัดลอกแล้ว ✓" : "📋 Copy to LINE"}
+      {copied ? "คัดลอกแล้ว ✓" : "📋 คัดลอกข้อความ"}
     </Button>
   );
 }

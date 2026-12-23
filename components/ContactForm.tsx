@@ -100,7 +100,7 @@ export default function ContactForm({ contact, onClose, onSaved }: Props) {
           ]} />
 
         {type === "budget" && (
-          <Input label="งบรายเดือน (฿)" type="number" value={monthlyBudget}
+          <Input label="งบรายเดือน (฿)" type="number" inputMode="numeric" value={monthlyBudget}
             onChange={(e) => setMonthlyBudget(e.target.value)}
             placeholder="3000" min="0" step="100" error={errors.monthlyBudget} />
         )}

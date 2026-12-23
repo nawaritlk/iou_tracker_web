@@ -1,12 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import Modal from "./ui/Modal";
 import Input, { TextArea } from "./ui/Input";
 import Button from "./ui/Button";
 import { Expense } from "@/lib/types";
-import { generateId, todayISO } from "@/lib/utils";
-import { saveExpense, deleteExpense } from "@/lib/firestore";
+import { generateId, todayISO, frequentExpenseNames } from "@/lib/utils";
+import { saveExpense, deleteExpense, getAllExpenses } from "@/lib/firestore";
 import { useAuth } from "@/context/AuthContext";
 
 interface Props {
@@ -23,6 +23,16 @@ export default function ExpenseForm({ cycleId, expense, onClose, onSaved }: Prop
   const [date, setDate] = useState(expense?.date ?? todayISO());
   const [note, setNote] = useState(expense?.note ?? "");
   const [errors, setErrors] = useState<Record<string, string>>({});
+
+  const [suggestions, setSuggestions] = useState<string[]>([]);
+  const isNew = !expense;
+
+  useEffect(() => {
+    if (!uid || !isNew) return;
+    getAllExpenses(uid)
+      .then((all) => setSuggestions(frequentExpenseNames(all)))
+      .catch((err) => console.error("load suggestions failed:", err));
+  }, [uid, isNew]);
 
   function validate() {
     const e: Record<string, string> = {};
@@ -65,7 +75,22 @@ export default function ExpenseForm({ cycleId, expense, onClose, onSaved }: Prop
         <Input label="รายการ" value={name} onChange={(e) => setName(e.target.value)}
           placeholder="เช่น ค่าอาหาร, ค่าเดินทาง" error={errors.name} />
 
-        <Input label="จำนวนเงิน (฿)" type="number" value={amount}
+        {suggestions.length > 0 && (
+          <div className="flex flex-wrap gap-2 -mt-2">
+            {suggestions.map((s) => (
+              <button key={s} type="button" onClick={() => setName(s)}
+                className="text-sm px-3 py-1.5 rounded-full"
+                style={{
+                  backgroundColor: name === s ? "#2C2C2A" : "#E8E6DF",
+                  color: name === s ? "#fff" : "#2C2C2A",
+                }}>
+                {s}
+              </button>
+            ))}
+          </div>
+        )}
+
+        <Input label="จำนวนเงิน (฿)" type="number" inputMode="numeric" value={amount}
           onChange={(e) => setAmount(e.target.value)}
           placeholder="0" min="0" step="10" error={errors.amount} />
 
