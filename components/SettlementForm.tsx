@@ -81,8 +81,7 @@ export default function SettlementForm({ cycleId, maxAmount, settlement, onClose
         </div>
 
         {settlement && (
-          <button onClick={handleDelete} className="text-sm text-center py-1"
-            style={{ color: "#A32D2D" }}>
+          <button type="button" onClick={handleDelete} className="min-h-11 text-sm text-center text-coral">
             ลบรายการนี้
           </button>
         )}

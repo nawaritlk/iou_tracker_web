@@ -74,14 +74,15 @@ export default function ContactForm({ contact, onClose, onSaved }: Props) {
     <Modal title={contact ? "แก้ไขรายชื่อ" : "เพิ่มรายชื่อ"} onClose={onClose}>
       <div className="flex flex-col gap-4">
         <div className="flex flex-col gap-1">
-          <label className="text-sm font-medium" style={{ color: "#2C2C2A" }}>อีโมจิ</label>
+          <span className="text-[13px] text-muted">อีโมจิ</span>
           <div className="flex flex-wrap gap-2">
             {EMOJI_OPTIONS.map((e) => (
               <button
                 key={e}
+                type="button"
+                aria-pressed={emoji === e}
                 onClick={() => setEmoji(e)}
-                className="text-2xl w-10 h-10 rounded-xl flex items-center justify-center transition-all"
-                style={{ backgroundColor: emoji === e ? "#2C2C2A" : "#E8E6DF" }}
+                className={`text-2xl w-11 h-11 rounded-2xl flex items-center justify-center transition-all ${emoji === e ? "bg-lime" : "bg-raised"}`}
               >
                 {e}
               </button>
@@ -113,8 +114,7 @@ export default function ContactForm({ contact, onClose, onSaved }: Props) {
         </div>
 
         {contact && (
-          <button onClick={handleDelete} className="text-sm text-center py-1"
-            style={{ color: "#A32D2D" }}>
+          <button type="button" onClick={handleDelete} className="min-h-11 text-sm text-center text-coral">
             ลบรายชื่อนี้
           </button>
         )}

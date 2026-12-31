@@ -189,3 +189,10 @@ export function frequentExpenseNames(expenses: Expense[], limit = 6): string[] {
     .slice(0, limit)
     .map(([name]) => name);
 }
+
+// Share of the available budget (budget + carryover) already used
+export function budgetUsedPercent(budget: number, carryover: number, spent: number): number {
+  const available = budget + carryover;
+  if (available <= 0) return spent > 0 || available < 0 ? 101 : 100;
+  return (spent / available) * 100;
+}

@@ -1,14 +1,16 @@
 "use client";
 
 import { useEffect } from "react";
+import Icon, { iconButton } from "./Icons";
 
 interface ModalProps {
   title: string;
+  subtitle?: string;
   onClose: () => void;
   children: React.ReactNode;
 }
 
-export default function Modal({ title, onClose, children }: ModalProps) {
+export default function Modal({ title, subtitle, onClose, children }: ModalProps) {
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose();
@@ -19,26 +21,21 @@ export default function Modal({ title, onClose, children }: ModalProps) {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center"
-      style={{ backgroundColor: "rgba(0,0,0,0.4)" }}
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/70"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div
-        className="w-full sm:max-w-md rounded-t-2xl sm:rounded-2xl p-5 max-h-[90vh] overflow-y-auto"
-        style={{ backgroundColor: "#F1EFE8" }}
-      >
-        <div className="flex items-center justify-between mb-5">
-          <h2 className="text-lg font-semibold" style={{ color: "#2C2C2A" }}>
-            {title}
-          </h2>
-          <button
-            onClick={onClose}
-            className="text-2xl leading-none"
-            style={{ color: "#888780" }}
-          >
-            ×
+      <div role="dialog" aria-modal="true" aria-label={title}
+        className="w-full sm:max-w-md max-h-[92dvh] overflow-y-auto animate-sheet rounded-t-[32px] sm:rounded-[32px] border-t border-line bg-card px-5 pt-3 pb-[calc(1.5rem+env(safe-area-inset-bottom))]">
+        <div className="mx-auto mb-3 h-[5px] w-11 rounded-full bg-line" />
+        <div className="flex items-center justify-between gap-3 mb-4">
+          <div className="min-w-0">
+            <h2 className="text-xl font-bold">{title}</h2>
+            {subtitle && <p className="text-xs text-muted truncate">{subtitle}</p>}
+          </div>
+          <button type="button" aria-label="ปิด" onClick={onClose} className={iconButton}>
+            <Icon name="close" />
           </button>
         </div>
         {children}

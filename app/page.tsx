@@ -10,36 +10,65 @@ import {
   listenSettlementsByCycle,
   swapContactOrder,
 } from "@/lib/firestore";
-import { formatBaht, pendingTransfer } from "@/lib/utils";
+import { formatBaht, pendingTransfer, budgetUsedPercent } from "@/lib/utils";
 import ContactForm from "@/components/ContactForm";
-import ExpenseForm from "@/components/ExpenseForm";
+import BottomNav from "@/components/BottomNav";
 import LoginScreen from "@/components/LoginScreen";
 import Button from "@/components/ui/Button";
+import Icon, { iconButton } from "@/components/ui/Icons";
+import Ring, { budgetColor } from "@/components/ui/Ring";
+import { useTween, tweenedAmount } from "@/components/ui/useTween";
 import { useAuth } from "@/context/AuthContext";
 
 // ─── Summary helpers ──────────────────────────────────────────────────────────
 
-function calcBudgetSummary(contact: Contact, cycles: Cycle[], expenses: Map<string, Expense[]>) {
-  const open = cycles.filter((c) => c.status === "open");
-  if (cycles.length === 0) return { text: "ยังไม่มีรอบ", color: "#888780" };
-  const target = open.length > 0 ? open : [cycles[cycles.length - 1]];
-  const transfer = target.reduce((sum, cy) => {
-    const spent = (expenses.get(cy.id) ?? []).reduce((s, e) => s + e.amount, 0);
-    return sum + ((contact.monthlyBudget ?? 0) + cy.carryover - spent);
-  }, 0);
-  const label = open.length > 1 ? ` (${open.length} รอบ)` : "";
-  return { text: `โอน ${formatBaht(transfer)}${label}`, color: transfer >= 0 ? "#3B6D11" : "#A32D2D" };
+interface Summary {
+  label: string;
+  amount?: number;
+  color: string;
+  note: string;
+  percent?: number; // budget used in the open cycle(s), drawn as a ring
 }
 
-function calcIOUSummary(cycles: Cycle[], expenses: Map<string, Expense[]>, settlements: Map<string, Settlement[]>) {
+const sum = (list: { amount: number }[] | undefined) => (list ?? []).reduce((s, e) => s + e.amount, 0);
+
+function calcBudgetSummary(contact: Contact, cycles: Cycle[], expenses: Map<string, Expense[]>): Summary {
+  const budget = contact.monthlyBudget ?? 0;
+  const note = `งบ ${formatBaht(budget)}/เดือน`;
   const open = cycles.filter((c) => c.status === "open");
-  if (open.length === 0) return { text: "ไม่มียอดค้าง", color: "#888780" };
-  const remaining = open.reduce((sum, cy) => {
-    const spent = (expenses.get(cy.id) ?? []).reduce((s, e) => s + e.amount, 0);
-    const paid = (settlements.get(cy.id) ?? []).reduce((s, s2) => s + s2.amount, 0);
-    return sum + (spent - paid);
-  }, 0);
-  return { text: `ค้าง ${formatBaht(remaining)}`, color: remaining > 0 ? "#A32D2D" : "#3B6D11" };
+  // an unconfirmed transfer from a closed cycle is shown on its own "รอโอน" line
+  if (open.length === 0) {
+    return { label: "", color: "", note: cycles.length === 0 ? "ยังไม่มีรอบ" : "ยังไม่มีรอบใหม่" };
+  }
+  // wait for the expenses, otherwise the full budget would flash as the amount to transfer
+  if (open.some((cy) => !expenses.has(cy.id))) return { label: "", color: "", note };
+  const carryover = open.reduce((s, cy) => s + cy.carryover, 0);
+  const spent = open.reduce((s, cy) => s + sum(expenses.get(cy.id)), 0);
+  const transfer = budget * open.length + carryover - spent;
+  const percent = budgetUsedPercent(budget * open.length, carryover, spent);
+  return {
+    label: transfer >= 0 ? "โอน" : "ใช้เกิน",
+    amount: Math.abs(transfer),
+    color: transfer >= 0 ? "var(--color-lime)" : "var(--color-coral)",
+    note: `ใช้ไป ${Math.round(percent)}% ของงบ${open.length > 1 ? ` (${open.length} รอบ)` : ""}`,
+    percent,
+  };
+}
+
+function calcIOUSummary(cycles: Cycle[], expenses: Map<string, Expense[]>, settlements: Map<string, Settlement[]>): Summary {
+  const open = cycles.filter((c) => c.status === "open");
+  if (open.length === 0) return { label: "", color: "", note: "IOU · ไม่มียอดค้าง" };
+  if (open.some((cy) => !expenses.has(cy.id) || !settlements.has(cy.id))) {
+    return { label: "", color: "", note: "IOU" };
+  }
+  const items = open.reduce((n, cy) => n + (expenses.get(cy.id) ?? []).length, 0);
+  const remaining = open.reduce((s, cy) => s + sum(expenses.get(cy.id)) - sum(settlements.get(cy.id)), 0);
+  return {
+    label: remaining > 0 ? "ค้าง" : remaining < 0 ? "ชำระเกิน" : "ครบแล้ว",
+    amount: Math.abs(remaining),
+    color: remaining > 0 ? "var(--color-cyan)" : "var(--color-lime)",
+    note: `IOU · ${items} รายการ`,
+  };
 }
 
 function calcPendingTransfer(contact: Contact, cycles: Cycle[], expenses: Map<string, Expense[]>) {
@@ -54,7 +83,7 @@ function calcPendingTransfer(contact: Contact, cycles: Cycle[], expenses: Map<st
 // ─── Main page ───────────────────────────────────────────────────────────────
 
 export default function HomePage() {
-  const { uid, loading, signOut } = useAuth();
+  const { uid, loading } = useAuth();
   const router = useRouter();
 
   const [contacts, setContacts] = useState<Contact[]>([]);
@@ -63,9 +92,7 @@ export default function HomePage() {
   const [settlements, setSettlements] = useState<Map<string, Settlement[]>>(new Map());
 
   const [showContactForm, setShowContactForm] = useState(false);
-  const [editContact, setEditContact] = useState<Contact | undefined>();
   const [reorderMode, setReorderMode] = useState(false);
-  const [quickAddCycleId, setQuickAddCycleId] = useState<string | null>(null);
 
   useEffect(() => {
     if (!uid) return;
@@ -112,11 +139,13 @@ export default function HomePage() {
       const open = cys.filter((c) => c.status === "open");
       if (contact.type === "budget") {
         for (const cy of open) {
+          if (!expenses.has(cy.id)) continue; // not loaded yet
           const spent = (expenses.get(cy.id) ?? []).reduce((s, e) => s + e.amount, 0);
           totalTransfer += (contact.monthlyBudget ?? 0) + cy.carryover - spent;
         }
       } else {
         for (const cy of open) {
+          if (!expenses.has(cy.id) || !settlements.has(cy.id)) continue;
           const spent = (expenses.get(cy.id) ?? []).reduce((s, e) => s + e.amount, 0);
           const paid = (settlements.get(cy.id) ?? []).reduce((s, s2) => s + s2.amount, 0);
           totalOwed += spent - paid;
@@ -138,107 +167,70 @@ export default function HomePage() {
     await swapContactOrder(uid, a, aOrder, b, bOrder);
   }
 
-  function handleQuickAdd(contact: Contact) {
-    const cys = cycles.get(contact.id) ?? [];
-    const openCycle = [...cys]
-      .filter((c) => c.status === "open")
-      .sort((a, b) => new Date(b.startDate).getTime() - new Date(a.startDate).getTime())[0];
-    if (!openCycle) {
-      alert("ยังไม่มีรอบที่เปิดอยู่\nกรุณาเพิ่มรอบก่อนบันทึกรายการ");
-      return;
-    }
-    setQuickAddCycleId(openCycle.id);
-  }
-
   const totalPending = contacts.reduce(
-    (sum, c) => sum + calcPendingTransfer(c, cycles.get(c.id) ?? [], expenses), 0
+    (total, c) => total + calcPendingTransfer(c, cycles.get(c.id) ?? [], expenses), 0
   );
 
-  const hasDashboard = contacts.some((c) => {
-    const cys = cycles.get(c.id) ?? [];
-    return cys.some((cy) => cy.status === "open");
-  });
+  const hasOpen = (type: Contact["type"]) => contacts.some(
+    (c) => c.type === type && (cycles.get(c.id) ?? []).some((cy) => cy.status === "open")
+  );
+  const hasBudget = hasOpen("budget");
+  const hasIOU = hasOpen("iou");
 
   return (
-    <div className="min-h-screen" style={{ backgroundColor: "#F1EFE8" }}>
+    <div className="mx-auto min-h-dvh max-w-md pb-32">
       {/* Header */}
-      <div className="sticky top-0 z-10 px-4 py-4 flex items-center justify-between"
-        style={{ backgroundColor: "#2C2C2A" }}>
-        <h1 className="text-lg font-semibold text-white">
-          IOU Tracker
-          <span className="ml-2 text-xs font-normal" style={{ color: "#888780" }}>
-            v{process.env.NEXT_PUBLIC_APP_VERSION}
-          </span>
-        </h1>
-        <div className="flex items-center gap-1">
-          {contacts.length > 1 && (
-            <button
-              onClick={() => setReorderMode((v) => !v)}
-              className="text-sm px-2 py-1 rounded-lg transition-colors"
-              style={{
-                backgroundColor: reorderMode ? "#F1EFE8" : "transparent",
-                color: reorderMode ? "#2C2C2A" : "#888780",
-              }}>
-              ⇅
-            </button>
-          )}
-          <button onClick={signOut} className="text-sm px-2 py-1" style={{ color: "#888780" }}>ออก</button>
-          <Button variant="ghost" size="sm"
-            onClick={() => { setEditContact(undefined); setShowContactForm(true); }}
-            className="text-white text-xl leading-none px-2">+</Button>
-        </div>
-      </div>
-
-      <div className="px-4 py-4">
-        {totalPending > 0 && (
-          <div className="rounded-2xl p-4 mb-4 flex items-center justify-between"
-            style={{ backgroundColor: "#A32D2D" }}>
-            <span className="text-sm text-white">รอโอน (จบรอบแล้ว)</span>
-            <span className="text-base font-bold text-white">{formatBaht(totalPending)}</span>
-          </div>
+      <header className="flex items-center justify-between px-5 pt-6 pb-2">
+        <h1 className="text-[22px] font-bold">IOU Tracker</h1>
+        {contacts.length > 1 && (
+          <button type="button" aria-label="เรียงลำดับ" aria-pressed={reorderMode}
+            onClick={() => setReorderMode((v) => !v)}
+            className={`${iconButton} ${reorderMode ? "!bg-lime !text-bg" : ""}`}>
+            <Icon name="sort" />
+          </button>
         )}
+      </header>
 
-        {/* Dashboard */}
-        {hasDashboard && (
-          <div className="rounded-2xl p-4 mb-4 flex gap-3"
-            style={{ backgroundColor: "#2C2C2A" }}>
-            <div className="flex-1 text-center">
-              <div className="text-xs mb-1" style={{ color: "#B4B2A9" }}>โอนรวม (Budget)</div>
-              <div className="text-base font-bold"
-                style={{ color: totalTransfer >= 0 ? "#7EC45B" : "#E06060" }}>
-                {formatBaht(totalTransfer)}
-              </div>
-            </div>
-            <div className="w-px self-stretch" style={{ backgroundColor: "#3C3C3A" }} />
-            <div className="flex-1 text-center">
-              <div className="text-xs mb-1" style={{ color: "#B4B2A9" }}>ค้างรวม (IOU)</div>
-              <div className="text-base font-bold"
-                style={{ color: totalOwed > 0 ? "#E06060" : "#7EC45B" }}>
-                {formatBaht(totalOwed)}
-              </div>
+      <div className="px-5">
+        {/* Totals */}
+        {(hasBudget || hasIOU || totalPending > 0) && (
+          <div className="pt-3 pb-5">
+            {hasBudget ? (
+              <Hero label={totalTransfer >= 0 ? "ต้องโอนรอบนี้" : "ใช้เกินงบรอบนี้"} amount={Math.abs(totalTransfer)}
+                className={totalTransfer >= 0 ? "text-lime" : "text-coral"} />
+            ) : hasIOU ? (
+              <Hero label="เขาค้างเรา" amount={totalOwed} className="text-cyan" />
+            ) : (
+              <Hero label="รอโอน (จบรอบแล้ว)" amount={totalPending} className="text-coral" />
+            )}
+            <div className="mt-2 flex flex-wrap gap-2 text-[13px] font-semibold">
+              {hasBudget && hasIOU && (
+                <span className="rounded-full bg-cyan/15 px-3 py-1.5 text-cyan">เขาค้างเรา {formatBaht(totalOwed)}</span>
+              )}
+              {(hasBudget || hasIOU) && totalPending > 0 && (
+                <span className="rounded-full bg-coral/15 px-3 py-1.5 text-coral">รอโอน {formatBaht(totalPending)}</span>
+              )}
             </div>
           </div>
         )}
 
         {contacts.length === 0 ? (
-          <EmptyState onAdd={() => { setEditContact(undefined); setShowContactForm(true); }} />
+          <EmptyState onAdd={() => setShowContactForm(true)} />
         ) : (
           <div className="flex flex-col gap-3">
             {sortedContacts.map((contact, idx) => {
               const cys = cycles.get(contact.id) ?? [];
-              const { text, color } = contact.type === "budget"
-                ? calcBudgetSummary(contact, cys, expenses)
-                : calcIOUSummary(cys, expenses, settlements);
               return (
                 <ContactCard key={contact.id}
-                  contact={contact} summary={text} summaryColor={color}
+                  contact={contact} delay={idx * 0.06}
+                  summary={contact.type === "budget"
+                    ? calcBudgetSummary(contact, cys, expenses)
+                    : calcIOUSummary(cys, expenses, settlements)}
                   pending={calcPendingTransfer(contact, cys, expenses)}
                   reorderMode={reorderMode}
                   canMoveUp={idx > 0}
                   canMoveDown={idx < sortedContacts.length - 1}
                   onClick={() => router.push(`/contact?id=${contact.id}`)}
-                  onEdit={() => { setEditContact(contact); setShowContactForm(true); }}
-                  onQuickAdd={() => handleQuickAdd(contact)}
                   onMoveUp={() => handleMove(idx, idx - 1)}
                   onMoveDown={() => handleMove(idx, idx + 1)} />
               );
@@ -247,15 +239,12 @@ export default function HomePage() {
         )}
       </div>
 
+      <BottomNav atHome />
+
       {showContactForm && (
-        <ContactForm contact={editContact}
+        <ContactForm
           onClose={() => setShowContactForm(false)}
           onSaved={() => setShowContactForm(false)} />
-      )}
-      {quickAddCycleId && (
-        <ExpenseForm cycleId={quickAddCycleId}
-          onClose={() => setQuickAddCycleId(null)}
-          onSaved={() => setQuickAddCycleId(null)} />
       )}
     </div>
   );
@@ -263,74 +252,92 @@ export default function HomePage() {
 
 function LoadingScreen() {
   return (
-    <div className="min-h-screen flex items-center justify-center" style={{ backgroundColor: "#F1EFE8" }}>
-      <div className="text-sm" style={{ color: "#888780" }}>กำลังโหลด...</div>
+    <div className="min-h-dvh flex items-center justify-center">
+      <div className="text-sm text-muted">กำลังโหลด...</div>
     </div>
   );
 }
 
-function ContactCard({
-  contact, summary, summaryColor, pending,
-  reorderMode, canMoveUp, canMoveDown,
-  onClick, onEdit, onQuickAdd, onMoveUp, onMoveDown,
-}: {
-  contact: Contact; summary: string; summaryColor: string; pending: number;
-  reorderMode: boolean; canMoveUp: boolean; canMoveDown: boolean;
-  onClick: () => void; onEdit: () => void; onQuickAdd: () => void;
-  onMoveUp: () => void; onMoveDown: () => void;
-}) {
+function Hero({ label, amount, className }: { label: string; amount: number; className: string }) {
+  const shown = useTween(amount);
   return (
-    <div className="rounded-2xl p-4 flex items-center gap-3 cursor-pointer active:opacity-80"
-      style={{ backgroundColor: "#E8E6DF" }} onClick={onClick}>
-      <div className="w-11 h-11 rounded-full flex items-center justify-center text-2xl flex-shrink-0"
-        style={{ backgroundColor: "#D8D6CF" }}>{contact.emoji}</div>
-      <div className="flex-1 min-w-0">
-        <div className="font-medium text-sm" style={{ color: "#2C2C2A" }}>{contact.name}</div>
-        <div className="text-xs mt-0.5" style={{ color: "#888780" }}>
-          {contact.type === "budget" ? `Budget · ${formatBaht(contact.monthlyBudget ?? 0)}/เดือน` : "IOU"}
+    <>
+      <div className="text-sm text-muted">{label}</div>
+      {/* long amounts get a smaller size so they stay on one line */}
+      <div className={`leading-tight font-bold tracking-tight ${formatBaht(amount).length > 9 ? "text-[clamp(32px,10vw,44px)]" : "text-[clamp(40px,15vw,64px)]"} ${className}`}>
+        {formatBaht(tweenedAmount(shown, amount))}
+      </div>
+    </>
+  );
+}
+
+function ContactCard({
+  contact, summary, pending, delay,
+  reorderMode, canMoveUp, canMoveDown,
+  onClick, onMoveUp, onMoveDown,
+}: {
+  contact: Contact; summary: Summary; pending: number; delay: number;
+  reorderMode: boolean; canMoveUp: boolean; canMoveDown: boolean;
+  onClick: () => void; onMoveUp: () => void; onMoveDown: () => void;
+}) {
+  // a budget contact with nothing open still shows what is left to transfer
+  const onlyPending = summary.amount === undefined && pending > 0;
+  const amount = onlyPending ? pending : summary.amount;
+  const arrow = "flex h-9 w-11 items-center justify-center rounded-xl bg-raised disabled:opacity-30";
+
+  return (
+    <div role="link" tabIndex={0} onClick={onClick}
+      onKeyDown={(e) => { if (e.key === "Enter" && e.target === e.currentTarget) onClick(); }}
+      className="flex cursor-pointer items-center gap-3.5 rounded-3xl border border-line bg-card px-4 py-3.5 animate-rise active:opacity-80"
+      style={{ animationDelay: `${delay}s` }}>
+      {summary.percent === undefined ? (
+        <div className="flex h-[52px] w-[52px] flex-none items-center justify-center rounded-full bg-raised text-2xl">
+          {contact.emoji}
         </div>
-        <div className="text-xs mt-1 font-medium" style={{ color: summaryColor }}>{summary}</div>
-        {pending > 0 && (
-          <div className="text-xs mt-0.5 font-medium" style={{ color: "#A32D2D" }}>
-            รอโอน {formatBaht(pending)}
-          </div>
+      ) : (
+        <AnimatedRing percent={summary.percent}>
+          <span className="text-[22px]">{contact.emoji}</span>
+        </AnimatedRing>
+      )}
+      <div className="min-w-0 flex-1">
+        <div className="truncate text-[17px] font-semibold">{contact.name}</div>
+        <div className="text-[13px] text-muted">{summary.note}</div>
+        {pending > 0 && !onlyPending && (
+          <div className="text-[13px] font-semibold text-coral">รอโอน {formatBaht(pending)}</div>
         )}
       </div>
 
       {reorderMode ? (
         <div className="flex flex-col gap-1">
-          <button className="text-base px-2 py-0.5 rounded disabled:opacity-30"
-            style={{ color: "#2C2C2A" }}
-            disabled={!canMoveUp}
-            onClick={(e) => { e.stopPropagation(); onMoveUp(); }}>↑</button>
-          <button className="text-base px-2 py-0.5 rounded disabled:opacity-30"
-            style={{ color: "#2C2C2A" }}
-            disabled={!canMoveDown}
-            onClick={(e) => { e.stopPropagation(); onMoveDown(); }}>↓</button>
+          <button type="button" aria-label="เลื่อนขึ้น" className={arrow} disabled={!canMoveUp}
+            onClick={(e) => { e.stopPropagation(); onMoveUp(); }}><Icon name="up" /></button>
+          <button type="button" aria-label="เลื่อนลง" className={arrow} disabled={!canMoveDown}
+            onClick={(e) => { e.stopPropagation(); onMoveDown(); }}><Icon name="down" /></button>
         </div>
-      ) : (
-        <div className="flex gap-1">
-          <button className="p-2 rounded-xl text-sm"
-            style={{ color: "#888780" }}
-            onClick={(e) => { e.stopPropagation(); onQuickAdd(); }}>
-            🧾+
-          </button>
-          <button className="p-2 rounded-xl"
-            style={{ color: "#888780" }}
-            onClick={(e) => { e.stopPropagation(); onEdit(); }}>✏️</button>
+      ) : amount !== undefined && (
+        <div className="text-right">
+          <div className="text-xl font-bold" style={{ color: onlyPending ? "var(--color-coral)" : summary.color }}>
+            {formatBaht(amount)}
+          </div>
+          <div className="text-xs text-muted">{onlyPending ? "รอโอน" : summary.label}</div>
         </div>
       )}
     </div>
   );
 }
 
+function AnimatedRing({ percent, children }: { percent: number; children: React.ReactNode }) {
+  const shown = useTween(percent);
+  return <Ring size={52} percent={shown} color={budgetColor(percent)}>{children}</Ring>;
+}
+
 function EmptyState({ onAdd }: { onAdd: () => void }) {
   return (
     <div className="flex flex-col items-center justify-center py-20 px-8 text-center">
       <div className="text-5xl mb-4">👥</div>
-      <div className="text-base font-medium mb-2" style={{ color: "#2C2C2A" }}>ยังไม่มีรายชื่อ</div>
-      <div className="text-sm mb-6" style={{ color: "#888780" }}>เพิ่มคนที่คุณออกเงินให้หรือจัดงบประมาณ</div>
-      <Button variant="primary" onClick={onAdd}>เพิ่มรายชื่อแรก</Button>
+      <div className="text-base font-semibold mb-2">ยังไม่มีรายชื่อ</div>
+      <div className="text-sm mb-6 text-muted">เพิ่มคนที่คุณออกเงินให้หรือจัดงบประมาณ</div>
+      <Button onClick={onAdd}>เพิ่มรายชื่อแรก</Button>
     </div>
   );
 }

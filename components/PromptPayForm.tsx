@@ -39,7 +39,7 @@ export default function PromptPayForm({ promptPay, onClose }: Props) {
       <div className="flex flex-col gap-4">
         <Input label="เลขพร้อมเพย์ของคุณ (เว้นว่างเพื่อลบ)" value={value} inputMode="numeric"
           onChange={(e) => setValue(e.target.value)} placeholder="08xxxxxxxx" error={error} />
-        <p className="text-xs" style={{ color: "#888780" }}>
+        <p className="text-xs text-muted">
           เลขนี้จะแสดงท้ายข้อความ IOU ที่คัดลอกหรือแชร์ เมื่อยังมียอดค้าง
         </p>
         <div className="flex gap-2 pt-2">

@@ -7,41 +7,26 @@ export default function LoginScreen() {
   const { signInWithGoogle } = useAuth();
 
   return (
-    <div
-      className="min-h-screen flex flex-col items-center justify-center px-8"
-      style={{ backgroundColor: "#F1EFE8" }}
-    >
-      <div className="w-full max-w-xs flex flex-col items-center text-center gap-6">
-        <div
-          className="w-16 h-16 rounded-2xl flex items-center justify-center text-3xl"
-          style={{ backgroundColor: "#2C2C2A" }}
-        >
-          💸
+    <div className="min-h-dvh flex flex-col items-center justify-center px-8">
+      <div className="w-full max-w-xs flex flex-col items-center text-center gap-6 animate-rise">
+        <div className="w-24 h-24 rounded-full bg-lime text-bg text-5xl font-bold flex items-center justify-center">
+          ฿
         </div>
 
         <div>
-          <h1 className="text-xl font-bold mb-1" style={{ color: "#2C2C2A" }}>
-            IOU Tracker
-          </h1>
-          <p className="text-sm" style={{ color: "#888780" }}>
-            ติดตามค่าใช้จ่ายและยอดค้าง
-          </p>
+          <h1 className="text-3xl font-bold mb-1">IOU Tracker</h1>
+          <p className="text-sm text-muted">ติดตามค่าใช้จ่ายและยอดค้าง</p>
         </div>
 
-        <div
-          className="w-full rounded-2xl p-4 text-sm"
-          style={{ backgroundColor: "#E8E6DF", color: "#888780" }}
-        >
+        <div className="w-full rounded-3xl border border-line bg-card p-4 text-sm text-muted">
           ข้อมูลเก็บบน Cloud — เข้าถึงได้ทุก device
         </div>
 
-        <Button variant="primary" fullWidth onClick={signInWithGoogle}>
+        <Button fullWidth onClick={signInWithGoogle}>
           <GoogleIcon />
-          <span className="ml-2">เข้าสู่ระบบด้วย Google</span>
+          เข้าสู่ระบบด้วย Google
         </Button>
-        <p className="text-xs text-gray-500">
-          version {process.env.NEXT_PUBLIC_APP_VERSION}
-        </p>
+        <p className="text-xs text-muted">version {process.env.NEXT_PUBLIC_APP_VERSION}</p>
       </div>
     </div>
   );

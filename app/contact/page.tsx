@@ -9,11 +9,13 @@ import {
   listenCyclesByContact,
   listenExpensesByCycle,
   listenSettlementsByCycle,
-  saveCycle,
 } from "@/lib/firestore";
-import { formatBaht, formatDate, todayISO, carryoverFrom, pendingTransfer } from "@/lib/utils";
+import { formatBaht, formatDate, carryoverFrom, pendingTransfer, budgetUsedPercent } from "@/lib/utils";
 import CycleForm from "@/components/CycleForm";
+import ContactForm from "@/components/ContactForm";
+import BottomNav from "@/components/BottomNav";
 import Button from "@/components/ui/Button";
+import Icon, { iconButton } from "@/components/ui/Icons";
 import { useAuth } from "@/context/AuthContext";
 
 function ContactDetailContent() {
@@ -23,20 +25,25 @@ function ContactDetailContent() {
   const { uid } = useAuth();
 
   const [contact, setContact] = useState<Contact | undefined>();
-  const [cycles, setCycles] = useState<Cycle[]>([]);
+  const [cycles, setCycles] = useState<Cycle[]>();
   const [expenses, setExpenses] = useState<Map<string, Expense[]>>(new Map());
   const [settlements, setSettlements] = useState<Map<string, Settlement[]>>(new Map());
   const [showForm, setShowForm] = useState(false);
-  const [editCycle, setEditCycle] = useState<Cycle | undefined>();
+  const [showContactForm, setShowContactForm] = useState(false);
   const [autoCarryover, setAutoCarryover] = useState<number | undefined>();
 
   // Listen to contact
   useEffect(() => {
     if (!uid) return;
+    let found = false;
     return listenContacts(uid, (all) => {
-      setContact(all.find((c) => c.id === contactId));
+      const next = all.find((c) => c.id === contactId);
+      // deleted while open: nothing left to show here
+      if (found && !next) router.replace("/");
+      found ||= !!next;
+      setContact(next);
     });
-  }, [uid, contactId]);
+  }, [uid, contactId, router]);
 
   // Listen to cycles
   useEffect(() => {
@@ -50,7 +57,7 @@ function ContactDetailContent() {
 
   // Listen to expenses + settlements for all cycles
   useEffect(() => {
-    if (!uid || cycles.length === 0) return;
+    if (!uid || !cycles?.length) return;
     const expUnsubs = cycles.map((cy) =>
       listenExpensesByCycle(uid, cy.id, (exps) => {
         setExpenses((prev) => new Map(prev).set(cy.id, exps));
@@ -64,16 +71,25 @@ function ContactDetailContent() {
     return () => { [...expUnsubs, ...settUnsubs].forEach((u) => u()); };
   }, [uid, cycles]);
 
-  if (!contact) {
+  // /contact?id=…&new=1 opens the new-cycle form once the data needed for carryover is there
+  const wantsNew = params.get("new") === "1";
+  const ready = !!contact && !!cycles && cycles.every((c) => expenses.has(c.id));
+  useEffect(() => {
+    if (!wantsNew || !ready) return;
+    router.replace(`/contact?id=${contactId}`);
+    openNewCycle();
+  });
+
+  if (!contact || !cycles) {
     return (
-      <div className="flex items-center justify-center h-screen">
-        <p style={{ color: "#888780" }}>กำลังโหลด...</p>
+      <div className="flex items-center justify-center h-dvh">
+        <p className="text-muted">กำลังโหลด...</p>
       </div>
     );
   }
 
   function calcAutoCarryover(): number | undefined {
-    if (!contact || contact.type !== "budget" || cycles.length === 0) return undefined;
+    if (!contact || contact.type !== "budget" || !cycles?.length) return undefined;
     const last = [...cycles].sort(
       (a, b) => new Date(b.startDate).getTime() - new Date(a.startDate).getTime()
     )[0];
@@ -83,63 +99,75 @@ function ContactDetailContent() {
   }
 
   function openNewCycle() {
-    setEditCycle(undefined);
     setAutoCarryover(calcAutoCarryover());
     setShowForm(true);
   }
 
-  async function toggleStatus(cycle: Cycle) {
-    if (!uid) return;
-    await saveCycle(uid, {
-      ...cycle,
-      status: cycle.status === "open" ? "closed" : "open",
-      endDate: cycle.status === "open" ? todayISO() : undefined,
-      transferPending: cycle.status === "open" && contact?.type === "budget" ? true : undefined,
-    });
-  }
+  const openCycles = cycles.filter((c) => c.status === "open");
+  const closedCycles = cycles.filter((c) => c.status === "closed");
+  const cardProps = (cycle: Cycle) => ({
+    cycle, contact,
+    cycleExpenses: expenses.get(cycle.id) ?? [],
+    cycleSettlements: settlements.get(cycle.id) ?? [],
+    href: `/cycle?id=${cycle.id}`,
+    // amounts stay hidden until loaded, or the full budget would flash
+    loaded: expenses.has(cycle.id) && (contact.type === "budget" || settlements.has(cycle.id)),
+  });
 
   return (
-    <div className="min-h-screen" style={{ backgroundColor: "#F1EFE8" }}>
-      <div className="sticky top-0 z-10 px-4 py-4 flex items-center gap-3"
-        style={{ backgroundColor: "#2C2C2A" }}>
-        <Link href="/" className="text-white text-lg p-2 -ml-2 leading-none">←</Link>
-        <div className="w-9 h-9 rounded-full flex items-center justify-center text-xl"
-          style={{ backgroundColor: "#3C3C3A" }}>{contact.emoji}</div>
+    <div className="mx-auto min-h-dvh max-w-md pb-32">
+      <header className="flex items-center gap-3 px-5 pt-6 pb-4">
+        <Link href="/" aria-label="กลับ" className={iconButton}><Icon name="back" /></Link>
         <div className="flex-1 min-w-0">
-          <div className="font-semibold text-white text-sm">{contact.name}</div>
-          <div className="text-xs" style={{ color: "#B4B2A9" }}>
-            {contact.type === "budget" ? `Budget · ${formatBaht(contact.monthlyBudget ?? 0)}/เดือน` : "IOU"}
+          <h1 className="truncate text-xl font-bold">{contact.emoji} {contact.name}</h1>
+          <div className="text-xs text-muted">
+            {contact.type === "budget" ? `Budget ${formatBaht(contact.monthlyBudget ?? 0)}/เดือน` : "IOU"}
           </div>
         </div>
-        <Button variant="ghost" size="sm" onClick={openNewCycle}
-          className="text-white text-xl leading-none px-2">+</Button>
-      </div>
+        <button type="button" aria-label="แก้ไขรายชื่อ" className={iconButton}
+          onClick={() => setShowContactForm(true)}><Icon name="edit" /></button>
+        <button type="button" aria-label="เพิ่มรอบ" className={iconButton}
+          onClick={openNewCycle}><Icon name="plus" /></button>
+      </header>
 
-      <div className="px-4 py-4">
+      <div className="px-5">
         {cycles.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-20 text-center">
             <div className="text-4xl mb-3">📅</div>
-            <div className="font-medium mb-1" style={{ color: "#2C2C2A" }}>ยังไม่มีรอบ</div>
-            <div className="text-sm mb-5" style={{ color: "#888780" }}>เพิ่มรอบแรกเพื่อเริ่มบันทึก</div>
-            <Button variant="primary" onClick={openNewCycle}>เพิ่มรอบแรก</Button>
+            <div className="font-semibold mb-1">ยังไม่มีรอบ</div>
+            <div className="text-sm mb-5 text-muted">เพิ่มรอบแรกเพื่อเริ่มบันทึก</div>
+            <Button onClick={openNewCycle}>เพิ่มรอบแรก</Button>
           </div>
         ) : (
           <div className="flex flex-col gap-3">
-            {cycles.map((cycle) => (
-              <CycleCard key={cycle.id} cycle={cycle} contact={contact}
-                cycleExpenses={expenses.get(cycle.id) ?? []}
-                cycleSettlements={settlements.get(cycle.id) ?? []}
-                onClick={() => router.push(`/cycle?id=${cycle.id}`)}
-                onEdit={() => { setEditCycle(cycle); setShowForm(true); }}
-                onToggle={() => toggleStatus(cycle)} />
-            ))}
+            {openCycles.map((cy) => <OpenCycleCard key={cy.id} {...cardProps(cy)} />)}
+            {openCycles.length === 0 && (
+              <Button variant="secondary" fullWidth onClick={openNewCycle}>+ เปิดรอบใหม่</Button>
+            )}
+            {closedCycles.length > 0 && (
+              <>
+                <h2 className="mt-3 text-[13px] font-semibold text-muted">
+                  ประวัติรอบที่ปิดแล้ว ({closedCycles.length})
+                </h2>
+                <div className="ml-2 flex flex-col gap-2 border-l-2 border-line pl-5">
+                  {closedCycles.map((cy) => <ClosedCycleRow key={cy.id} {...cardProps(cy)} />)}
+                </div>
+              </>
+            )}
           </div>
         )}
       </div>
 
+      <BottomNav contactId={contact.id} />
+
+      {showContactForm && (
+        <ContactForm contact={contact}
+          onClose={() => setShowContactForm(false)}
+          onSaved={() => setShowContactForm(false)} />
+      )}
       {showForm && (
-        <CycleForm contactId={contactId} isBudget={contact.type === "budget"} cycle={editCycle}
-          defaultCarryover={editCycle ? undefined : autoCarryover}
+        <CycleForm contactId={contactId} isBudget={contact.type === "budget"}
+          defaultCarryover={autoCarryover}
           onClose={() => setShowForm(false)}
           onSaved={() => setShowForm(false)} />
       )}
@@ -147,66 +175,83 @@ function ContactDetailContent() {
   );
 }
 
-function CycleCard({ cycle, contact, cycleExpenses, cycleSettlements, onClick, onEdit, onToggle }: {
+interface CycleCardProps {
   cycle: Cycle; contact: Contact;
   cycleExpenses: Expense[]; cycleSettlements: Settlement[];
-  onClick: () => void; onEdit: () => void; onToggle: () => void;
-}) {
-  const totalExpenses = cycleExpenses.reduce((s, e) => s + e.amount, 0);
-  const pending = pendingTransfer(cycle, contact.monthlyBudget ?? 0, cycleExpenses);
-  let summaryLine = "";
-  let summaryColor = "#888780";
+  href: string;
+  loaded: boolean;
+}
 
+function cycleStats({ cycle, contact, cycleExpenses, cycleSettlements }: CycleCardProps) {
+  const spent = cycleExpenses.reduce((s, e) => s + e.amount, 0);
+  const paid = cycleSettlements.reduce((s, e) => s + e.amount, 0);
+  const dates = formatDate(cycle.startDate)
+    + ((cycle.endDate ?? cycle.periodEnd) ? ` – ${formatDate((cycle.endDate ?? cycle.periodEnd)!)}` : "");
   if (contact.type === "budget") {
-    const transfer = (contact.monthlyBudget ?? 0) + cycle.carryover - totalExpenses;
-    summaryLine = transfer >= 0 ? `โอน ${formatBaht(transfer)}` : `ใช้เกิน ${formatBaht(-transfer)}`;
-    summaryColor = transfer >= 0 ? "#3B6D11" : "#A32D2D";
-  } else {
-    const totalSettled = cycleSettlements.reduce((s, s2) => s + s2.amount, 0);
-    const remaining = totalExpenses - totalSettled;
-    summaryLine = remaining > 0 ? `ค้าง ${formatBaht(remaining)}`
-      : remaining < 0 ? `เกิน ${formatBaht(Math.abs(remaining))}` : "ครบแล้ว";
-    summaryColor = remaining > 0 ? "#A32D2D" : remaining < 0 ? "#2C6DAD" : "#3B6D11";
+    const budget = contact.monthlyBudget ?? 0;
+    const balance = budget + cycle.carryover - spent;
+    return {
+      spent, dates, balance,
+      percent: budgetUsedPercent(budget, cycle.carryover, spent),
+      label: balance < 0 ? "ใช้เกิน" : cycle.status === "open" ? "จะต้องโอน" : "คงเหลือ",
+    };
   }
+  const balance = spent - paid;
+  return {
+    spent, dates, balance,
+    percent: spent > 0 ? (paid / spent) * 100 : 0,
+    label: balance > 0 ? "ยังค้าง" : balance < 0 ? "ชำระเกิน" : "ครบแล้ว",
+  };
+}
+
+function OpenCycleCard(props: CycleCardProps) {
+  const { cycle, contact, cycleExpenses, href, loaded } = props;
+  const { spent, dates, balance, percent, label } = cycleStats(props);
+  const isBudget = contact.type === "budget";
+  const alert = loaded && isBudget && balance < 0;
 
   return (
-    <div className="rounded-2xl p-4 cursor-pointer active:opacity-80"
-      style={{ backgroundColor: "#E8E6DF" }} onClick={onClick}>
-      <div className="flex items-start justify-between">
-        <div className="flex-1 min-w-0">
-          <div className="flex items-center gap-2">
-            <span className="font-medium text-sm" style={{ color: "#2C2C2A" }}>{cycle.name}</span>
-            <span className="text-xs px-2 py-0.5 rounded-full" style={{
-              backgroundColor: cycle.status === "open" ? "#D6EDCA" : "#E8E6DF",
-              color: cycle.status === "open" ? "#3B6D11" : "#888780",
-              border: `1px solid ${cycle.status === "open" ? "#B8D9A8" : "#D8D6CF"}`,
-            }}>{cycle.status === "open" ? "เปิด" : "ปิด"}</span>
-          </div>
-          <div className="text-xs mt-1" style={{ color: "#888780" }}>
-            {formatDate(cycle.startDate)}
-            {(cycle.endDate ?? cycle.periodEnd) ? ` – ${formatDate(cycle.endDate ?? cycle.periodEnd!)}` : ""}
-          </div>
-          <div className="text-sm font-medium mt-2" style={{ color: summaryColor }}>{summaryLine}</div>
-          {pending > 0 && (
-            <div className="text-xs mt-0.5 font-medium" style={{ color: "#A32D2D" }}>
-              รอโอน {formatBaht(pending)}
-            </div>
-          )}
-          <div className="text-xs mt-0.5" style={{ color: "#888780" }}>
-            {cycleExpenses.length} รายการ · {formatBaht(totalExpenses)}
-          </div>
-        </div>
-        <div className="flex gap-1 ml-2">
-          <button className="text-xs px-2 py-1 rounded-lg"
-            style={{ backgroundColor: "#D8D6CF", color: "#2C2C2A" }}
-            onClick={(e) => { e.stopPropagation(); onToggle(); }}>
-            {cycle.status === "open" ? "ปิด" : "เปิด"}
-          </button>
-          <button className="p-1.5 rounded-xl" style={{ color: "#888780" }}
-            onClick={(e) => { e.stopPropagation(); onEdit(); }}>✏️</button>
+    <Link href={href}
+      className={`flex items-center gap-4 rounded-[28px] p-5 text-bg animate-rise active:scale-[0.99] ${alert ? "bg-coral" : isBudget ? "bg-lime" : "bg-cyan"}`}>
+      <div className="min-w-0 flex-1">
+        <div className="text-xs font-bold">● เปิดอยู่</div>
+        <div className="truncate text-xl font-bold">{cycle.name}</div>
+        <div className="text-xs">{dates}</div>
+        <div className="mt-2.5 text-[13px]">{loaded ? label : "กำลังโหลด..."}</div>
+        <div className="break-words text-4xl font-bold leading-tight">{loaded ? formatBaht(Math.abs(balance)) : "–"}</div>
+        <div className="text-[13px]">
+          {loaded ? `${isBudget ? "ใช้ไป" : "จ่ายไป"} ${formatBaht(spent)} · ${cycleExpenses.length} รายการ` : "\u00a0"}
         </div>
       </div>
-    </div>
+      <div className="flex flex-col items-center gap-1.5 text-[17px] font-bold">
+        {loaded ? `${Math.round(percent)}%` : "–"}
+        <div className="flex h-28 w-2.5 items-end overflow-hidden rounded-full bg-bg/25">
+          <div className="w-full rounded-full bg-bg" style={{ height: `${loaded ? Math.min(100, Math.max(0, percent)) : 0}%` }} />
+        </div>
+        <span className="text-[11px] font-semibold">{isBudget ? "ใช้แล้ว" : "ชำระแล้ว"}</span>
+      </div>
+    </Link>
+  );
+}
+
+function ClosedCycleRow(props: CycleCardProps) {
+  const { cycle, contact, cycleExpenses, href, loaded } = props;
+  const { spent, dates, balance, label } = cycleStats(props);
+  const pending = !loaded ? 0 : pendingTransfer(cycle, contact.monthlyBudget ?? 0, cycleExpenses);
+
+  return (
+    <Link href={href} className="relative flex min-h-14 items-center justify-between gap-3 py-1 active:opacity-70">
+      <span className="absolute -left-[27px] top-1/2 h-3 w-3 -translate-y-1/2 rounded-full bg-line ring-4 ring-bg" />
+      <span className="min-w-0">
+        <span className="block truncate text-[15px] font-semibold">{cycle.name}</span>
+        <span className="block text-xs text-muted">{dates}</span>
+        <span className="block text-xs text-muted">ปิดแล้ว{loaded && ` · ${cycleExpenses.length} รายการ · ${formatBaht(spent)}`}</span>
+      </span>
+      {loaded && <span className="flex-none text-right text-[13px] text-muted">
+        {label} <b className="text-ink">{balance === 0 && contact.type === "iou" ? "✓" : formatBaht(Math.abs(balance))}</b>
+        {pending > 0 && <b className="block text-coral">รอโอน {formatBaht(pending)}</b>}
+      </span>}
+    </Link>
   );
 }
 

@@ -12,11 +12,12 @@ import { useAuth } from "@/context/AuthContext";
 interface Props {
   cycleId: string;
   expense?: Expense;
+  subtitle?: string;
   onClose: () => void;
   onSaved: () => void;
 }
 
-export default function ExpenseForm({ cycleId, expense, onClose, onSaved }: Props) {
+export default function ExpenseForm({ cycleId, expense, subtitle, onClose, onSaved }: Props) {
   const { uid } = useAuth();
   const [name, setName] = useState(expense?.name ?? "");
   const [amount, setAmount] = useState(expense?.amount?.toString() ?? "");
@@ -70,8 +71,19 @@ export default function ExpenseForm({ cycleId, expense, onClose, onSaved }: Prop
   }
 
   return (
-    <Modal title={expense ? "แก้ไขรายการ" : "เพิ่มรายการ"} onClose={onClose}>
+    <Modal title={expense ? "แก้ไขรายการ" : "เพิ่มรายการ"} subtitle={subtitle} onClose={onClose}>
       <div className="flex flex-col gap-4">
+        <label className="flex flex-col items-center">
+          <span className="text-[13px] text-muted">จำนวนเงิน</span>
+          <span className="flex items-center justify-center gap-1 font-bold text-lime">
+            <span className="text-3xl">฿</span>
+            <input type="number" inputMode="numeric" min="0" step="10" placeholder="0" autoFocus={isNew}
+              value={amount} onChange={(e) => setAmount(e.target.value)}
+              className={`w-64 max-w-full border-b-2 bg-transparent text-center font-bold ${amount.length > 9 ? "text-3xl" : amount.length > 6 ? "text-4xl" : "text-6xl"} outline-none placeholder:text-line [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none ${errors.amount ? "border-coral" : "border-lime"}`} />
+          </span>
+          {errors.amount && <span className="mt-1 text-xs text-coral">{errors.amount}</span>}
+        </label>
+
         <Input label="รายการ" value={name} onChange={(e) => setName(e.target.value)}
           placeholder="เช่น ค่าอาหาร, ค่าเดินทาง" error={errors.name} />
 
@@ -79,20 +91,12 @@ export default function ExpenseForm({ cycleId, expense, onClose, onSaved }: Prop
           <div className="flex flex-wrap gap-2 -mt-2">
             {suggestions.map((s) => (
               <button key={s} type="button" onClick={() => setName(s)}
-                className="text-sm px-3 py-1.5 rounded-full"
-                style={{
-                  backgroundColor: name === s ? "#2C2C2A" : "#E8E6DF",
-                  color: name === s ? "#fff" : "#2C2C2A",
-                }}>
+                className={`min-h-11 max-w-full truncate rounded-full border px-4 text-sm font-semibold ${name === s ? "border-lime bg-lime text-bg" : "border-line bg-raised text-ink"}`}>
                 {s}
               </button>
             ))}
           </div>
         )}
-
-        <Input label="จำนวนเงิน (฿)" type="number" inputMode="numeric" value={amount}
-          onChange={(e) => setAmount(e.target.value)}
-          placeholder="0" min="0" step="10" error={errors.amount} />
 
         <Input label="วันที่" type="date" value={date}
           onChange={(e) => setDate(e.target.value)} error={errors.date} />
@@ -109,8 +113,7 @@ export default function ExpenseForm({ cycleId, expense, onClose, onSaved }: Prop
         </div>
 
         {expense && (
-          <button onClick={handleDelete} className="text-sm text-center py-1"
-            style={{ color: "#A32D2D" }}>
+          <button type="button" onClick={handleDelete} className="min-h-11 text-sm text-center text-coral">
             ลบรายการนี้
           </button>
         )}

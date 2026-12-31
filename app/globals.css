@@ -1,23 +1,92 @@
 @import "tailwindcss";
 
+/* "Night" theme */
+@theme {
+  --color-bg: #0e1117;
+  --color-card: #181d26;
+  --color-line: #2a3140;
+  --color-raised: #202735;
+  --color-ink: #f3f6fa;
+  --color-muted: #a3acba;
+  --color-lime: #c9f45c;
+  --color-cyan: #7be3f5;
+  --color-coral: #ff9b9b;
+  --color-amber: #ffb45c;
+  --color-linegreen: #06c755;
+
+  --animate-rise: rise 0.45s ease both;
+  --animate-sheet: sheet 0.35s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  --animate-pop: pop 0.6s cubic-bezier(0.2, 1.6, 0.4, 1) both;
+  --animate-draw: draw 0.6s 0.4s ease both;
+
+  @keyframes rise {
+    from {
+      opacity: 0;
+      translate: 0 14px;
+    }
+  }
+  @keyframes sheet {
+    from {
+      translate: 0 100%;
+    }
+  }
+  @keyframes pop {
+    from {
+      opacity: 0;
+      scale: 0;
+    }
+  }
+  @keyframes draw {
+    from {
+      stroke-dashoffset: 100;
+    }
+  }
+}
+
 :root {
-  --bg: #f1efe8;
-  --primary: #2c2c2a;
-  --card: #e8e6df;
-  --danger: #a32d2d;
-  --success: #3b6d11;
-  --muted: #888780;
-  --border: #d8d6cf;
+  color-scheme: dark;
+}
+
+html {
+  background: var(--color-bg);
 }
 
 body {
-  background: var(--bg);
-  color: var(--primary);
-  font-family:
-    -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  background: var(--color-bg);
+  color: var(--color-ink);
+  font-family: var(--font-anuphan), -apple-system, BlinkMacSystemFont, sans-serif;
   -webkit-font-smoothing: antialiased;
 }
 
 * {
   box-sizing: border-box;
+}
+
+button,
+a {
+  -webkit-tap-highlight-color: transparent;
+}
+
+button {
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: default;
+}
+
+/* iOS gives date inputs their own width and height */
+input[type="date"] {
+  -webkit-appearance: none;
+  appearance: none;
+  min-width: 0;
+  min-height: 50px;
+  text-align: left;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation: none !important;
+    transition: none !important;
+  }
 }

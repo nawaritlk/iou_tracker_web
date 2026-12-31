@@ -84,7 +84,7 @@ export default function CycleForm({ contactId, isBudget, cycle, defaultCarryover
           <div className="flex flex-col gap-1">
             <Input label="วันสิ้นสุดรอบ" type="date" value={periodEnd} min={startDate}
               onChange={(e) => setPeriodEndInput(e.target.value)} error={errors.periodEnd} />
-            <p className="text-xs" style={{ color: "#888780" }}>
+            <p className="text-xs text-muted">
               เมื่อเลยวันนี้ ระบบจะปิดรอบและสร้างรอบใหม่ให้ตอนเปิดแอป (เว้นว่างถ้าไม่ต้องการ)
             </p>
           </div>
@@ -103,8 +103,7 @@ export default function CycleForm({ contactId, isBudget, cycle, defaultCarryover
         </div>
 
         {cycle && (
-          <button onClick={handleDelete} className="text-sm text-center py-1"
-            style={{ color: "#A32D2D" }}>
+          <button type="button" onClick={handleDelete} className="min-h-11 text-sm text-center text-coral">
             ลบรอบนี้
           </button>
         )}
