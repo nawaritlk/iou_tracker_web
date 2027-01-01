@@ -13,6 +13,7 @@ import {
 import { formatBaht, formatDate, carryoverFrom, pendingTransfer, budgetUsedPercent } from "@/lib/utils";
 import CycleForm from "@/components/CycleForm";
 import ContactForm from "@/components/ContactForm";
+import HistoryChart from "@/components/HistoryChart";
 import BottomNav from "@/components/BottomNav";
 import Button from "@/components/ui/Button";
 import LucideIcon from "@/components/ui/LucideIcon";
@@ -31,6 +32,7 @@ function ContactDetailContent() {
   const [expenses, setExpenses] = useState<Map<string, Expense[]>>(new Map());
   const [settlements, setSettlements] = useState<Map<string, Settlement[]>>(new Map());
   const [showForm, setShowForm] = useState(false);
+  const [tab, setTab] = useState<"cycles" | "history">("cycles");
   const [showContactForm, setShowContactForm] = useState(false);
   const [autoCarryover, setAutoCarryover] = useState<number | undefined>();
 
@@ -145,18 +147,37 @@ function ContactDetailContent() {
           </div>
         ) : (
           <div className="flex flex-col gap-3">
-            {openCycles.map((cy) => <OpenCycleCard key={cy.id} {...cardProps(cy)} />)}
-            {openCycles.length === 0 && (
-              <Button variant="secondary" fullWidth onClick={openNewCycle}>+ เปิดรอบใหม่</Button>
-            )}
-            {closedCycles.length > 0 && (
+            <div role="tablist" className="flex rounded-full bg-card p-1 text-sm font-bold">
+              {([["cycles", "รอบ"], ["history", "ย้อนหลัง"]] as const).map(([value, label]) => (
+                <button key={value} type="button" role="tab" aria-selected={tab === value} onClick={() => setTab(value)}
+                  className={`min-h-10 flex-1 rounded-full ${tab === value ? "bg-lime text-bg" : "text-muted"}`}>
+                  {label}
+                </button>
+              ))}
+            </div>
+            {tab === "history" ? (
+              // bars wait for the data, otherwise they would all read zero
+              cycles.every((c) => cardProps(c).loaded) ? (
+                <HistoryChart contact={contact} cycles={cycles} expenses={expenses} settlements={settlements} />
+              ) : (
+                <p className="py-10 text-center text-sm text-muted">กำลังโหลด...</p>
+              )
+            ) : (
               <>
-                <h2 className="mt-3 text-[13px] font-semibold text-muted">
-                  ประวัติรอบที่ปิดแล้ว ({closedCycles.length})
-                </h2>
-                <div className="ml-2 flex flex-col gap-2 border-l-2 border-line pl-5">
-                  {closedCycles.map((cy) => <ClosedCycleRow key={cy.id} {...cardProps(cy)} />)}
-                </div>
+                {openCycles.map((cy) => <OpenCycleCard key={cy.id} {...cardProps(cy)} />)}
+                {openCycles.length === 0 && (
+                  <Button variant="secondary" fullWidth onClick={openNewCycle}>+ เปิดรอบใหม่</Button>
+                )}
+                {closedCycles.length > 0 && (
+                  <>
+                    <h2 className="mt-3 text-[13px] font-semibold text-muted">
+                      ประวัติรอบที่ปิดแล้ว ({closedCycles.length})
+                    </h2>
+                    <div className="ml-2 flex flex-col gap-2 border-l-2 border-line pl-5">
+                      {closedCycles.map((cy) => <ClosedCycleRow key={cy.id} {...cardProps(cy)} />)}
+                    </div>
+                  </>
+                )}
               </>
             )}
           </div>

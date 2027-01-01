@@ -19,6 +19,7 @@ import ExpenseForm from "@/components/ExpenseForm";
 import SettlementForm from "@/components/SettlementForm";
 import CycleForm from "@/components/CycleForm";
 import PromptPayForm from "@/components/PromptPayForm";
+import PromptPayQR from "@/components/PromptPayQR";
 import CloseSuccess from "@/components/CloseSuccess";
 import Button, { buttonBase, buttonSizes } from "@/components/ui/Button";
 import LucideIcon, { LucideName } from "@/components/ui/LucideIcon";
@@ -47,6 +48,7 @@ function CycleDetailContent() {
     | { type: "settlement"; item?: Settlement }
     | { type: "cycle" }
     | { type: "promptpay" }
+    | { type: "qr" }
   >(null);
   const [promptPay, setPromptPay] = useState("");
 
@@ -147,6 +149,7 @@ function CycleDetailContent() {
         note: "จ่ายเต็มจำนวน",
       });
       setJustClosed(true);
+      setModal(null);
     } catch (err) {
       console.error("settleAndCloseCycle failed:", err);
       alert("บันทึกไม่สำเร็จ กรุณาลองอีกครั้ง");
@@ -213,7 +216,16 @@ function CycleDetailContent() {
           {!isBudget && isOpen && remaining > 0 && (
             <Button fullWidth onClick={payInFull}>จ่ายเต็มจำนวน {formatBaht(remaining)} และปิดรอบ</Button>
           )}
-          {(!isOpen || (!isBudget && remaining > 0 && promptPay)) && <ShareToLineButton text={shareText} />}
+          {!isBudget && remaining > 0 ? (
+            <div className="flex gap-2">
+              <Button variant="secondary" className="flex-1" onClick={() => setModal({ type: promptPay ? "qr" : "promptpay" })}>
+                QR พร้อมเพย์
+              </Button>
+              {(!isOpen || promptPay) && <div className="flex-1"><ShareToLineButton text={shareText} /></div>}
+            </div>
+          ) : (
+            !isOpen && <ShareToLineButton text={shareText} />
+          )}
           {(!isOpen || !isBudget) && <CopyButton text={shareText} />}
           {!isBudget && (
             <button type="button" className="min-h-11 text-xs text-muted"
@@ -288,6 +300,10 @@ function CycleDetailContent() {
       )}
       {modal?.type === "promptpay" && (
         <PromptPayForm promptPay={promptPay} onClose={() => setModal(null)} />
+      )}
+      {modal?.type === "qr" && remaining > 0 && (
+        <PromptPayQR promptPay={promptPay} amount={remaining} subtitle={`${contact.name} · ${cycle.name}`}
+          onPaid={isOpen ? payInFull : undefined} onClose={() => setModal(null)} />
       )}
       {modal?.type === "expense" && (
         <ExpenseForm cycleId={cycleId} expense={modal.item} budget={isBudget}
