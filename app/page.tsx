@@ -15,7 +15,10 @@ import ContactForm from "@/components/ContactForm";
 import BottomNav from "@/components/BottomNav";
 import LoginScreen from "@/components/LoginScreen";
 import Button from "@/components/ui/Button";
+import LucideIcon from "@/components/ui/LucideIcon";
+import { contactIcon } from "@/lib/contactIcon";
 import Icon, { iconButton } from "@/components/ui/Icons";
+import Logo from "@/components/ui/Logo";
 import Ring, { budgetColor } from "@/components/ui/Ring";
 import { useTween, tweenedAmount } from "@/components/ui/useTween";
 import { useAuth } from "@/context/AuthContext";
@@ -49,7 +52,7 @@ function calcBudgetSummary(contact: Contact, cycles: Cycle[], expenses: Map<stri
   return {
     label: transfer >= 0 ? "โอน" : "ใช้เกิน",
     amount: Math.abs(transfer),
-    color: transfer >= 0 ? "var(--color-lime)" : "var(--color-coral)",
+    color: budgetColor(percent),
     note: `ใช้ไป ${Math.round(percent)}% ของงบ${open.length > 1 ? ` (${open.length} รอบ)` : ""}`,
     percent,
   };
@@ -181,7 +184,10 @@ export default function HomePage() {
     <div className="mx-auto min-h-dvh max-w-md pb-32">
       {/* Header */}
       <header className="flex items-center justify-between px-5 pt-6 pb-2">
-        <h1 className="text-[22px] font-bold">IOU Tracker</h1>
+        <h1 className="flex items-center gap-2.5 text-[22px] font-bold tracking-tight">
+          <Logo className="h-11 w-11" />
+          <span>Tod<span className="text-lime">wai</span></span>
+        </h1>
         {contacts.length > 1 && (
           <button type="button" aria-label="เรียงลำดับ" aria-pressed={reorderMode}
             onClick={() => setReorderMode((v) => !v)}
@@ -283,6 +289,8 @@ function ContactCard({
   // a budget contact with nothing open still shows what is left to transfer
   const onlyPending = summary.amount === undefined && pending > 0;
   const amount = onlyPending ? pending : summary.amount;
+  // the icon takes the color of the amount; neutral when there is nothing to show
+  const tone = onlyPending ? "var(--color-coral)" : summary.color || "var(--color-muted)";
   const arrow = "flex h-9 w-11 items-center justify-center rounded-xl bg-raised disabled:opacity-30";
 
   return (
@@ -291,12 +299,13 @@ function ContactCard({
       className="flex cursor-pointer items-center gap-3.5 rounded-3xl border border-line bg-card px-4 py-3.5 animate-rise active:opacity-80"
       style={{ animationDelay: `${delay}s` }}>
       {summary.percent === undefined ? (
-        <div className="flex h-[52px] w-[52px] flex-none items-center justify-center rounded-full bg-raised text-2xl">
-          {contact.emoji}
+        <div className="flex h-[52px] w-[52px] flex-none items-center justify-center rounded-full"
+          style={{ color: tone, background: `color-mix(in srgb, ${tone} 14%, transparent)` }}>
+          <LucideIcon name={contactIcon(contact)} />
         </div>
       ) : (
         <AnimatedRing percent={summary.percent}>
-          <span className="text-[22px]">{contact.emoji}</span>
+          <span className="flex" style={{ color: tone }}><LucideIcon name={contactIcon(contact)} size={22} /></span>
         </AnimatedRing>
       )}
       <div className="min-w-0 flex-1">
@@ -316,7 +325,7 @@ function ContactCard({
         </div>
       ) : amount !== undefined && (
         <div className="text-right">
-          <div className="text-xl font-bold" style={{ color: onlyPending ? "var(--color-coral)" : summary.color }}>
+          <div className="text-xl font-bold" style={{ color: tone }}>
             {formatBaht(amount)}
           </div>
           <div className="text-xs text-muted">{onlyPending ? "รอโอน" : summary.label}</div>
@@ -334,7 +343,7 @@ function AnimatedRing({ percent, children }: { percent: number; children: React.
 function EmptyState({ onAdd }: { onAdd: () => void }) {
   return (
     <div className="flex flex-col items-center justify-center py-20 px-8 text-center">
-      <div className="text-5xl mb-4">👥</div>
+      <LucideIcon name="family" size={48} className="mb-4 text-muted" />
       <div className="text-base font-semibold mb-2">ยังไม่มีรายชื่อ</div>
       <div className="text-sm mb-6 text-muted">เพิ่มคนที่คุณออกเงินให้หรือจัดงบประมาณ</div>
       <Button onClick={onAdd}>เพิ่มรายชื่อแรก</Button>

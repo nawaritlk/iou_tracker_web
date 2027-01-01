@@ -4,6 +4,7 @@ import { useState, useEffect } from "react";
 import Modal from "./ui/Modal";
 import Input, { TextArea } from "./ui/Input";
 import Button from "./ui/Button";
+import Toggle from "./ui/Toggle";
 import { Expense } from "@/lib/types";
 import { generateId, todayISO, frequentExpenseNames } from "@/lib/utils";
 import { saveExpense, deleteExpense, getAllExpenses } from "@/lib/firestore";
@@ -13,16 +14,20 @@ interface Props {
   cycleId: string;
   expense?: Expense;
   subtitle?: string;
+  budget?: boolean; // installments are only offered for budget contacts
   onClose: () => void;
   onSaved: () => void;
 }
 
-export default function ExpenseForm({ cycleId, expense, subtitle, onClose, onSaved }: Props) {
+export default function ExpenseForm({ cycleId, expense, subtitle, budget, onClose, onSaved }: Props) {
   const { uid } = useAuth();
   const [name, setName] = useState(expense?.name ?? "");
   const [amount, setAmount] = useState(expense?.amount?.toString() ?? "");
   const [date, setDate] = useState(expense?.date ?? todayISO());
   const [note, setNote] = useState(expense?.note ?? "");
+  const [repeats, setRepeats] = useState(!!expense?.installment);
+  const [roundNo, setRoundNo] = useState(expense?.installment?.no.toString() ?? "1");
+  const [roundTotal, setRoundTotal] = useState(expense?.installment?.total.toString() ?? "");
   const [errors, setErrors] = useState<Record<string, string>>({});
 
   const [suggestions, setSuggestions] = useState<string[]>([]);
@@ -41,6 +46,12 @@ export default function ExpenseForm({ cycleId, expense, subtitle, onClose, onSav
     const val = parseFloat(amount);
     if (isNaN(val) || val <= 0) e.amount = "กรุณาใส่จำนวนเงิน";
     if (!date) e.date = "กรุณาเลือกวันที่";
+    if (budget && repeats) {
+      const no = Number(roundNo);
+      const total = Number(roundTotal);
+      if (!Number.isInteger(total) || total < 2) e.total = "ใส่อย่างน้อย 2 รอบ";
+      else if (!Number.isInteger(no) || no < 1 || no > total) e.no = `ใส่ 1 ถึง ${total}`;
+    }
     return e;
   }
 
@@ -57,6 +68,7 @@ export default function ExpenseForm({ cycleId, expense, subtitle, onClose, onSav
       note: note.trim() || undefined,
       // keep the original value on edit so the item does not move; older items have none
       createdAt: expense ? expense.createdAt : Date.now(),
+      installment: budget && repeats ? { no: Number(roundNo), total: Number(roundTotal) } : undefined,
     };
     await saveExpense(uid, exp);
     onSaved();
@@ -64,7 +76,8 @@ export default function ExpenseForm({ cycleId, expense, subtitle, onClose, onSav
 
   async function handleDelete() {
     if (!expense || !uid) return;
-    if (confirm(`ลบรายการ "${expense.name}"?`)) {
+    const left = expense.installment && expense.installment.no < expense.installment.total;
+    if (confirm(`ลบรายการ "${expense.name}"?${left ? "\nรอบถัดไปจะไม่ถูกสร้างอีก" : ""}`)) {
       await deleteExpense(uid, expense.id);
       onSaved();
     }
@@ -96,6 +109,20 @@ export default function ExpenseForm({ cycleId, expense, subtitle, onClose, onSav
               </button>
             ))}
           </div>
+        )}
+
+        {budget && (
+          <>
+            <Toggle label="จ่ายหลายรอบ" hint="ใส่ให้ในรอบใหม่จนครบจำนวน" checked={repeats} onChange={setRepeats} />
+            {repeats && (
+              <div className="grid grid-cols-2 gap-3">
+                <Input label="รอบนี้คือรอบที่" type="number" inputMode="numeric" min="1" value={roundNo}
+                  onChange={(e) => setRoundNo(e.target.value)} error={errors.no} />
+                <Input label="จากทั้งหมด (รอบ)" type="number" inputMode="numeric" min="2" value={roundTotal}
+                  onChange={(e) => setRoundTotal(e.target.value)} placeholder="6" error={errors.total} />
+              </div>
+            )}
+          </>
         )}
 
         <Input label="วันที่" type="date" value={date}

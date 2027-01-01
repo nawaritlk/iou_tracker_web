@@ -15,6 +15,8 @@ import CycleForm from "@/components/CycleForm";
 import ContactForm from "@/components/ContactForm";
 import BottomNav from "@/components/BottomNav";
 import Button from "@/components/ui/Button";
+import LucideIcon from "@/components/ui/LucideIcon";
+import { contactIcon } from "@/lib/contactIcon";
 import Icon, { iconButton } from "@/components/ui/Icons";
 import { useAuth } from "@/context/AuthContext";
 
@@ -119,7 +121,10 @@ function ContactDetailContent() {
       <header className="flex items-center gap-3 px-5 pt-6 pb-4">
         <Link href="/" aria-label="กลับ" className={iconButton}><Icon name="back" /></Link>
         <div className="flex-1 min-w-0">
-          <h1 className="truncate text-xl font-bold">{contact.emoji} {contact.name}</h1>
+          <h1 className="flex items-center gap-2 text-xl font-bold">
+            <LucideIcon name={contactIcon(contact)} size={20} className="flex-none text-muted" />
+            <span className="truncate">{contact.name}</span>
+          </h1>
           <div className="text-xs text-muted">
             {contact.type === "budget" ? `Budget ${formatBaht(contact.monthlyBudget ?? 0)}/เดือน` : "IOU"}
           </div>
@@ -133,7 +138,7 @@ function ContactDetailContent() {
       <div className="px-5">
         {cycles.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-20 text-center">
-            <div className="text-4xl mb-3">📅</div>
+            <LucideIcon name="calendar" size={40} className="mb-3 text-muted" />
             <div className="font-semibold mb-1">ยังไม่มีรอบ</div>
             <div className="text-sm mb-5 text-muted">เพิ่มรอบแรกเพื่อเริ่มบันทึก</div>
             <Button onClick={openNewCycle}>เพิ่มรอบแรก</Button>

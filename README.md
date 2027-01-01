@@ -1,6 +1,6 @@
-# IOU Tracker Web
+# Todwai
 
-Web version ของ IOU Tracker สำหรับติดตามค่าใช้จ่ายและยอดค้าง
+Web version ของ Todwai (ชื่อเดิม IOU Tracker) สำหรับติดตามค่าใช้จ่ายและยอดค้าง
 
 ## Features
 

@@ -9,7 +9,10 @@ const anuphan = Anuphan({
 });
 
 export const metadata: Metadata = {
-  title: "IOU Tracker",
+  title: "Todwai",
+  applicationName: "Todwai",
+  // name under the home screen icon; not "capable", so it keeps opening in the browser where Google sign-in works
+  appleWebApp: { title: "Todwai", capable: false },
   description: "ติดตามค่าใช้จ่ายและยอดค้าง",
 };
 

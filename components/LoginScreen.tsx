@@ -2,6 +2,7 @@
 
 import { useAuth } from "@/context/AuthContext";
 import Button from "./ui/Button";
+import Logo from "./ui/Logo";
 
 export default function LoginScreen() {
   const { signInWithGoogle } = useAuth();
@@ -9,12 +10,10 @@ export default function LoginScreen() {
   return (
     <div className="min-h-dvh flex flex-col items-center justify-center px-8">
       <div className="w-full max-w-xs flex flex-col items-center text-center gap-6 animate-rise">
-        <div className="w-24 h-24 rounded-full bg-lime text-bg text-5xl font-bold flex items-center justify-center">
-          ฿
-        </div>
+        <Logo className="h-24 w-24" />
 
         <div>
-          <h1 className="text-3xl font-bold mb-1">IOU Tracker</h1>
+          <h1 className="text-3xl font-bold mb-1">Todwai</h1>
           <p className="text-sm text-muted">ติดตามค่าใช้จ่ายและยอดค้าง</p>
         </div>
 

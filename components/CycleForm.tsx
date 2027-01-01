@@ -7,7 +7,7 @@ import Button from "./ui/Button";
 import { Cycle } from "@/lib/types";
 import { generateId, todayISO, cycleName, defaultPeriodEnd } from "@/lib/utils";
 
-import { saveCycle, deleteCycle } from "@/lib/firestore";
+import { saveCycle, createCycle, deleteCycle } from "@/lib/firestore";
 import { useAuth } from "@/context/AuthContext";
 
 interface Props {
@@ -55,7 +55,7 @@ export default function CycleForm({ contactId, isBudget, cycle, defaultCarryover
       carryover: parseFloat(carryover) || 0,
     };
     try {
-      await saveCycle(uid, c);
+      await (cycle ? saveCycle(uid, c) : createCycle(uid, c));
       onSaved();
     } catch (err) {
       console.error("saveCycle failed:", err);
@@ -85,7 +85,7 @@ export default function CycleForm({ contactId, isBudget, cycle, defaultCarryover
             <Input label="วันสิ้นสุดรอบ" type="date" value={periodEnd} min={startDate}
               onChange={(e) => setPeriodEndInput(e.target.value)} error={errors.periodEnd} />
             <p className="text-xs text-muted">
-              เมื่อเลยวันนี้ ระบบจะปิดรอบและสร้างรอบใหม่ให้ตอนเปิดแอป (เว้นว่างถ้าไม่ต้องการ)
+              เมื่อเลยวันนี้ ระบบจะปิดรอบให้ตอนเปิดแอป และสร้างรอบใหม่ถ้าเปิดการตั้งค่าของรายชื่อนี้ไว้ (เว้นว่างถ้าไม่ต้องการปิดอัตโนมัติ)
             </p>
           </div>
         )}

@@ -89,18 +89,42 @@ export function isDueForRollover(cycle: Cycle, today: string): boolean {
   return cycle.status === "open" && !cycle.rolledOver && !!cycle.periodEnd && cycle.periodEnd < today;
 }
 
-export function planNextCycle(cycle: Cycle & { periodEnd: string }, budget: number, spent: number): Cycle {
-  const startDate = addDays(cycle.periodEnd, 1);
+// closedOn is only needed for a cycle without periodEnd
+export function planNextCycle(cycle: Cycle, budget: number, spent: number, closedOn = todayISO()): Cycle {
+  // the schedule is kept even when a cycle is closed early
+  const startDate = addDays(cycle.periodEnd ?? closedOn, 1);
   return {
     // fixed id: two tabs or devices cannot create two next cycles
     id: `${cycle.id}-next`,
     contactId: cycle.contactId,
     name: cycleName(startDate),
     startDate,
-    periodEnd: nextPeriodEnd(cycle.periodEnd),
+    ...(cycle.periodEnd ? { periodEnd: nextPeriodEnd(cycle.periodEnd) } : {}),
     status: "open",
     carryover: carryoverFrom(cycle, budget, spent),
   };
+}
+
+// ─── Installments ────────────────────────────────────────────────────────────
+
+export function installmentLabel(e: Expense): string {
+  return e.installment ? ` (${e.installment.no}/${e.installment.total})` : "";
+}
+
+// Items of the previous cycle that still have rounds left, as items of the new cycle
+export function planInstallments(previous: Expense[], cycle: Cycle, now = Date.now()): Expense[] {
+  return sortByEntryOrder(previous)
+    .filter((e) => e.installment && e.installment.no < e.installment.total)
+    .map((e, i) => ({
+      id: `${cycle.id}-i${i}`,
+      cycleId: cycle.id,
+      name: e.name,
+      amount: e.amount,
+      date: cycle.startDate,
+      ...(e.note ? { note: e.note } : {}),
+      createdAt: now + i,
+      installment: { no: e.installment!.no + 1, total: e.installment!.total },
+    }));
 }
 
 export function generateId(): string {
@@ -117,7 +141,7 @@ export function sortByEntryOrder(expenses: Expense[]): Expense[] {
 function itemLines(expenses: Expense[]): string[] {
   if (expenses.length === 0) return ["ยังไม่มีรายการ"];
   return expenses.map(
-    (e, i) => `${i + 1}. ${e.name} ${formatBaht(e.amount)}${e.note ? ` (${e.note})` : ""}`
+    (e, i) => `${i + 1}. ${e.name}${installmentLabel(e)} ${formatBaht(e.amount)}${e.note ? ` (${e.note})` : ""}`
   );
 }
 
@@ -130,7 +154,7 @@ export function buildBudgetMessage(
   const spent = expenses.reduce((s, e) => s + e.amount, 0);
   const balance = budgetBalance(cycle, budget, spent);
   return [
-    `${contact.emoji} ${contact.name} · ${cycle.name}`,
+    `${contact.name} · ${cycle.name}`,
     "",
     ...itemLines(expenses),
     "",
@@ -160,7 +184,7 @@ export function buildIOUMessage(
     : remaining < 0 ? `ชำระเกิน ${formatBaht(-remaining)}`
     : "ครบแล้ว ✓";
   return [
-    `${contact.emoji} ${contact.name} · ${cycle.name}`,
+    `${contact.name} · ${cycle.name}`,
     "",
     ...itemLines(expenses),
     "",
@@ -181,6 +205,8 @@ export function normalizePromptPay(input: string): string | null {
 export function frequentExpenseNames(expenses: Expense[], limit = 6): string[] {
   const stats = new Map<string, { count: number; last: number }>();
   for (const e of expenses) {
+    // carried installments are not something the user typed again
+    if (e.installment && e.installment.no > 1) continue;
     const prev = stats.get(e.name) ?? { count: 0, last: 0 };
     stats.set(e.name, { count: prev.count + 1, last: Math.max(prev.last, e.createdAt ?? 0) });
   }

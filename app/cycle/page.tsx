@@ -10,16 +10,19 @@ import {
   listenExpensesByCycle,
   listenSettlementsByCycle,
   saveCycle,
+  closeBudgetCycle,
   settleAndCloseCycle,
   listenPromptPay,
 } from "@/lib/firestore";
-import { formatBaht, formatDate, sortByEntryOrder, buildIOUMessage, buildBudgetMessage, lineShareUrl, roundMoney, todayISO, generateId, pendingTransfer, budgetUsedPercent } from "@/lib/utils";
+import { formatBaht, formatDate, sortByEntryOrder, buildIOUMessage, buildBudgetMessage, lineShareUrl, roundMoney, todayISO, generateId, pendingTransfer, budgetUsedPercent, installmentLabel } from "@/lib/utils";
 import ExpenseForm from "@/components/ExpenseForm";
 import SettlementForm from "@/components/SettlementForm";
 import CycleForm from "@/components/CycleForm";
 import PromptPayForm from "@/components/PromptPayForm";
 import CloseSuccess from "@/components/CloseSuccess";
 import Button, { buttonBase, buttonSizes } from "@/components/ui/Button";
+import LucideIcon, { LucideName } from "@/components/ui/LucideIcon";
+import { contactIcon } from "@/lib/contactIcon";
 import Icon, { iconButton } from "@/components/ui/Icons";
 import Ring, { budgetColor } from "@/components/ui/Ring";
 import { useTween, tweenedAmount } from "@/components/ui/useTween";
@@ -36,6 +39,7 @@ function CycleDetailContent() {
   const [loadedExpenses, setExpenses] = useState<Expense[]>();
   const [loadedSettlements, setSettlements] = useState<Settlement[]>();
   const [justClosed, setJustClosed] = useState(false);
+  const [created, setCreated] = useState<{ next: Cycle; installments: number }>();
 
   const [modal, setModal] = useState<
     | null
@@ -105,15 +109,13 @@ function CycleDetailContent() {
 
   async function closeCycle() {
     if (!cycle || !uid) return;
-    const owing = !isBudget && remaining > 0 ? `\nยังค้างอยู่ ${formatBaht(remaining)}` : "";
-    if (!confirm(`ปิดรอบ "${cycle.name}"? ปิดแล้วจะแก้ไขหรือเปิดใหม่ไม่ได้${owing}`)) return;
+    const note = !isBudget
+      ? remaining > 0 ? `\nยังค้างอยู่ ${formatBaht(remaining)}` : ""
+      : contact?.autoCreate !== false ? "\nระบบจะสร้างรอบถัดไปให้ (ถ้ายังไม่มี)" : "";
+    if (!confirm(`ปิดรอบ "${cycle.name}"? ปิดแล้วจะแก้ไขหรือเปิดใหม่ไม่ได้${note}`)) return;
     try {
-      await saveCycle(uid, {
-        ...cycle,
-        status: "closed",
-        endDate: todayISO(),
-        transferPending: isBudget ? true : undefined,
-      });
+      if (isBudget && contact) setCreated(await closeBudgetCycle(uid, contact, cycle));
+      else await saveCycle(uid, { ...cycle, status: "closed", endDate: todayISO() });
       setJustClosed(true);
     } catch (err) {
       console.error("close cycle failed:", err);
@@ -162,6 +164,8 @@ function CycleDetailContent() {
           { label: "งบรายเดือน", value: formatBaht(budget) },
           ...(cycle.carryover !== 0 ? [{ label: "ยอดยกมา", value: formatBaht(cycle.carryover) }] : []),
           { label: `ใช้ไป · ${itemCount}`, value: formatBaht(totalExpenses) },
+          ...(created ? [{ label: "รอบถัดไป", value: created.next.name }] : []),
+          ...(created?.installments ? [{ label: "รายการที่ยกไป", value: `${created.installments} รายการ` }] : []),
         ],
       }
     : {
@@ -182,7 +186,8 @@ function CycleDetailContent() {
         <div className="flex-1 min-w-0 text-center">
           <h1 className="truncate text-lg font-bold">{cycle.name}</h1>
           <div className="truncate text-xs text-muted">
-            {contact.emoji} {contact.name} · {isOpen ? "เปิดอยู่" : "ปิดแล้ว"}
+            <LucideIcon name={contactIcon(contact)} size={12} className="mr-1 inline align-[-1px]" />
+            {contact.name} · {isOpen ? "เปิดอยู่" : "ปิดแล้ว"}
           </div>
         </div>
         {isOpen ? (
@@ -228,7 +233,7 @@ function CycleDetailContent() {
             )}
           </div>
           {expenses.length === 0 ? (
-            <Empty icon="🧾" text="ยังไม่มีรายการ" />
+            <Empty icon="receipt" text="ยังไม่มีรายการ" />
           ) : (
             <div className="flex flex-col gap-2.5">
               {expenses.map((exp) => (
@@ -275,7 +280,7 @@ function CycleDetailContent() {
 
       {justClosed && (
         <CloseSuccess {...success}
-          subtitle={`${contact.emoji} ${contact.name} · ${cycle.name}`}
+          subtitle={`${contact.name} · ${cycle.name}`}
           shareHref={lineShareUrl(shareText)}
           transferAmount={pending}
           onTransferred={markTransferred}
@@ -285,8 +290,8 @@ function CycleDetailContent() {
         <PromptPayForm promptPay={promptPay} onClose={() => setModal(null)} />
       )}
       {modal?.type === "expense" && (
-        <ExpenseForm cycleId={cycleId} expense={modal.item}
-          subtitle={`${contact.emoji} ${contact.name} · ${cycle.name}`}
+        <ExpenseForm cycleId={cycleId} expense={modal.item} budget={isBudget}
+          subtitle={`${contact.name} · ${cycle.name}`}
           onClose={() => setModal(null)} onSaved={() => setModal(null)} />
       )}
       {modal?.type === "settlement" && (
@@ -404,15 +409,15 @@ function CopyButton({ text }: { text: string }) {
 
   return (
     <Button variant="secondary" fullWidth onClick={handleCopy}>
-      {copied ? "คัดลอกแล้ว ✓" : "📋 คัดลอกข้อความ"}
+      {copied ? "คัดลอกแล้ว ✓" : <><LucideIcon name="copy" size={18} />คัดลอกข้อความ</>}
     </Button>
   );
 }
 
-function Empty({ icon, text }: { icon?: string; text: string }) {
+function Empty({ icon, text }: { icon?: LucideName; text: string }) {
   return (
     <div className="rounded-3xl border border-line bg-card p-5 text-center">
-      {icon && <div className="mb-2 text-3xl">{icon}</div>}
+      {icon && <LucideIcon name={icon} size={32} className="mx-auto mb-2 text-muted" />}
       <div className="text-sm text-muted">{text}</div>
     </div>
   );
@@ -444,10 +449,17 @@ function Row({ stripe, title, detail, amount, amountClass = "", onClick }: {
   );
 }
 
+function roundsLeft({ installment }: Expense) {
+  if (!installment) return "";
+  const left = installment.total - installment.no;
+  return left > 0 ? ` · เหลืออีก ${left} รอบ` : " · รอบสุดท้าย";
+}
+
 function ExpenseItem({ expense, onClick }: { expense: Expense; onClick?: () => void }) {
   return (
-    <Row stripe={stripeColor(expense.name)} title={expense.name} amount={formatBaht(expense.amount)} onClick={onClick}
-      detail={`${formatDate(expense.date)}${expense.note ? ` · ${expense.note}` : ""}`} />
+    <Row stripe={stripeColor(expense.name)} title={`${expense.name}${installmentLabel(expense)}`}
+      amount={formatBaht(expense.amount)} onClick={onClick}
+      detail={`${formatDate(expense.date)}${roundsLeft(expense)}${expense.note ? ` · ${expense.note}` : ""}`} />
   );
 }
 

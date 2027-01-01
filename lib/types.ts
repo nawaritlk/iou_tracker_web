@@ -4,10 +4,12 @@ export type CycleStatus = "open" | "closed";
 export interface Contact {
   id: string;
   name: string;
-  emoji: string;
+  icon?: string;
+  emoji?: string; // replaced by icon; still read for older contacts
   type: ContactType;
   monthlyBudget?: number;
   order?: number;
+  autoCreate?: boolean; // budget: open the next cycle when one closes; unset means on
 }
 
 export interface Cycle {
@@ -31,6 +33,7 @@ export interface Expense {
   date: string;
   note?: string;
   createdAt?: number;
+  installment?: { no: number; total: number }; // budget: paid over several cycles, this is no. of total
 }
 
 export interface Settlement {

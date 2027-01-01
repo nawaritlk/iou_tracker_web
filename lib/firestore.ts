@@ -16,7 +16,7 @@ import {
 } from "firebase/firestore";
 import { db } from "./firebase";
 import { Contact, Cycle, Expense, Settlement } from "./types";
-import { isDueForRollover, planNextCycle, todayISO } from "./utils";
+import { isDueForRollover, planInstallments, planNextCycle, todayISO } from "./utils";
 
 // ─── Path helpers ───────────────────────────────────────────────────────────
 
@@ -180,6 +180,68 @@ export async function settleAndCloseCycle(
   await batch.commit();
 }
 
+// ─── New cycles ──────────────────────────────────────────────────────────────
+
+// A cycle added by hand: installments continue from the latest earlier cycle
+export async function createCycle(uid: string, cycle: Cycle): Promise<void> {
+  const others = (await getCyclesByContact(uid, cycle.contactId)).filter((c) => c.id !== cycle.id);
+  const batch = writeBatch(db);
+  batch.set(ref(uid, "cycles", cycle.id), stripUndefined(cycle));
+
+  // back-filling an old cycle must not repeat rounds a later one already has
+  if (!others.some((c) => c.startDate > cycle.startDate)) {
+    const latest = others.reduce((max, c) => (c.startDate > max ? c.startDate : max), "");
+    const candidates = await Promise.all(
+      others.filter((c) => c.startDate === latest).map(async (c) =>
+        planInstallments(await getExpensesByCycle(uid, c.id), cycle))
+    );
+    // cycles sharing a start date may repeat each other; take the furthest one only
+    const furthest = (list: Expense[]) => Math.max(0, ...list.map((e) => e.installment!.no));
+    const carried = candidates.sort((a, b) => furthest(b) - furthest(a))[0] ?? [];
+    for (const e of carried) batch.set(ref(uid, "expenses", e.id), stripUndefined(e));
+  }
+
+  await batch.commit();
+}
+
+// Closing by hand. Returns the next cycle and how many installments it received, if one was created
+export async function closeBudgetCycle(
+  uid: string,
+  contact: Contact,
+  cycle: Cycle
+): Promise<{ next: Cycle; installments: number } | undefined> {
+  const today = todayISO();
+  const batch = writeBatch(db);
+  batch.set(ref(uid, "cycles", cycle.id), stripUndefined({
+    ...cycle,
+    status: "closed" as const,
+    endDate: today,
+    transferPending: true,
+    rolledOver: true,
+  }));
+
+  let created: { next: Cycle; installments: number } | undefined;
+  if (contact.autoCreate !== false) {
+    const cycles = await getCyclesByContact(uid, contact.id);
+    const expenses = await getExpensesByCycle(uid, cycle.id);
+    const spent = expenses.reduce((s, e) => s + e.amount, 0);
+    const next = planNextCycle(cycle, contact.monthlyBudget ?? 0, spent, today);
+    // the user may already have added the following cycle by hand
+    const exists = cycles.some(
+      (c) => c.id !== cycle.id && (c.id === next.id || c.startDate > cycle.startDate)
+    );
+    if (!exists) {
+      const carried = planInstallments(expenses, next);
+      batch.set(ref(uid, "cycles", next.id), stripUndefined(next));
+      for (const e of carried) batch.set(ref(uid, "expenses", e.id), stripUndefined(e));
+      created = { next, installments: carried.length };
+    }
+  }
+
+  await batch.commit();
+  return created;
+}
+
 // ─── Budget auto close ───────────────────────────────────────────────────────
 
 // Reads come from the server so the carryover is never computed from a partial cache
@@ -196,10 +258,12 @@ async function rolloverContact(uid: string, contact: Contact, today: string): Pr
     const expenseSnap = await getDocsFromServer(
       query(col(uid, "expenses"), where("cycleId", "==", due.id))
     );
-    const spent = expenseSnap.docs.reduce((s, d) => s + (d.data() as Expense).amount, 0);
+    const expenses = expenseSnap.docs.map((d) => ({ ...(d.data() as Expense), id: d.id }));
+    const spent = expenses.reduce((s, e) => s + e.amount, 0);
     const next = planNextCycle(due, contact.monthlyBudget ?? 0, spent);
+    const carried = planInstallments(expenses, next);
     // the user may already have added the following cycle by hand
-    const hasLaterCycle = cycles.some((c) => c.startDate > due.periodEnd);
+    const hasLaterCycle = cycles.some((c) => c.startDate > due.startDate);
 
     const created = await runTransaction(db, async (tx) => {
       const current = await tx.get(ref(uid, "cycles", due.id));
@@ -211,8 +275,9 @@ async function rolloverContact(uid: string, contact: Contact, today: string): Pr
         rolledOver: true,
         transferPending: true,
       });
-      if (hasLaterCycle || existingNext.exists()) return false;
+      if (contact.autoCreate === false || hasLaterCycle || existingNext.exists()) return false;
       tx.set(ref(uid, "cycles", next.id), stripUndefined(next));
+      for (const e of carried) tx.set(ref(uid, "expenses", e.id), stripUndefined(e));
       return true;
     });
 
